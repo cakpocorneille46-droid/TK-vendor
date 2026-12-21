@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Votre code de confirmation : {{ code }}{% endblock %}
+{% block title %}Confirmez votre nouvelle adresse email{% endblock %}
+{% block intro %}Vous avez demandé à utiliser cette adresse pour votre compte {{ platform }}. Saisissez ce code pour confirmer le changement.{% endblock %}
+{% block footer_note %}Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : l'adresse de votre compte ne sera pas modifiée.{% endblock %}

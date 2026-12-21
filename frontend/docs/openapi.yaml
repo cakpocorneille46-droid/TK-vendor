@@ -1,0 +1,363 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /v1/accounts/auth/register/:
+    post:
+      operationId: registerOperator
+      tags: [operator-auth]
+      summary: Create an operator account and send a verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResult"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/accounts/auth/verify/:
+    post:
+      operationId: verifyOperatorEmail
+      tags: [operator-auth]
+      summary: Verify the email code and start a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyCodeInput"
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "400":
+          description: Invalid or expired code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/accounts/auth/resend_code/:
+    post:
+      operationId: resendOperatorVerificationCode
+      tags: [operator-auth]
+      summary: Resend the email verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailInput"
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResult"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/accounts/auth/login/:
+    post:
+      operationId: loginOperator
+      tags: [operator-auth]
+      summary: Sign in an operator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "400":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Email not verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationRequired"
+  /v1/accounts/auth/forgot_password/:
+    post:
+      operationId: requestPasswordReset
+      tags: [operator-auth]
+      summary: Send a password reset code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailInput"
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResult"
+  /v1/accounts/auth/reset_password/:
+    post:
+      operationId: resetOperatorPassword
+      tags: [operator-auth]
+      summary: Reset the password using an email code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordInput"
+      responses:
+        "200":
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResult"
+        "400":
+          description: Invalid or expired code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/accounts/profile/me/:
+    get:
+      operationId: getOperatorProfile
+      tags: [operator-profile]
+      summary: Retrieve the authenticated operator profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorProfileResult"
+    patch:
+      operationId: updateOperatorProfile
+      tags: [operator-profile]
+      summary: Update the authenticated operator profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorProfileInput"
+      responses:
+        "200":
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorProfileUpdateResult"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/core/countries/:
+    get:
+      operationId: getActiveCountries
+      tags: [operator-profile]
+      summary: List countries open to new operators
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active countries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Country"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    RegisterInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+    VerifyCodeInput:
+      type: object
+      required: [email, code]
+      properties:
+        email: { type: string, format: email }
+        code: { type: string, pattern: "^[0-9]{6}$" }
+    EmailInput:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    ResetPasswordInput:
+      type: object
+      required: [email, code, new_password]
+      properties:
+        email: { type: string, format: email }
+        code: { type: string, pattern: "^[0-9]{6}$" }
+        new_password: { type: string, minLength: 8 }
+    RegisterResult:
+      type: object
+      required: [ok, message, email, email_sent]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+        email: { type: string, format: email }
+        email_sent: { type: boolean }
+    MessageResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+    AuthSession:
+      type: object
+      required: [ok, access, refresh, user, profile_status, redirect]
+      properties:
+        ok: { type: boolean }
+        access: { type: string }
+        refresh: { type: string }
+        user: { $ref: "#/components/schemas/OperatorUser" }
+        profile_status: { $ref: "#/components/schemas/ProfileStatus" }
+        redirect: { type: string }
+    OperatorUser:
+      type: object
+      required: [id, email, is_verify, is_superuser, pays]
+      properties:
+        id: { type: integer }
+        email: { type: string, format: email }
+        is_verify: { type: boolean }
+        is_superuser: { type: boolean }
+        pays: { type: [integer, "null"] }
+    VerificationRequired:
+      type: object
+      properties:
+        ok: { type: boolean }
+        error: { type: string }
+        redirect: { type: string }
+        email: { type: string, format: email }
+    ProfileStatus:
+      type: object
+      required: [is_complete, missing_fields, completion_percentage]
+      properties:
+        is_complete: { type: boolean }
+        missing_fields:
+          type: array
+          items: { type: string }
+        completion_percentage: { type: integer }
+    Country:
+      type: object
+      required: [id, code, nom, devise, langue]
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        nom: { type: string }
+        devise: { type: string }
+        langue: { type: string }
+    OperatorProfile:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/OperatorUser" }
+        profile_id: { type: string }
+        pays: { type: [integer, "null"] }
+        photo_url: { type: [string, "null"] }
+        nom: { type: string }
+        prenom: { type: string }
+        telephone: { type: string }
+    OperatorProfileResult:
+      type: object
+      required: [user, profile, profile_status, redirect]
+      properties:
+        user: { $ref: "#/components/schemas/OperatorUser" }
+        profile: { $ref: "#/components/schemas/OperatorProfile" }
+        profile_status: { $ref: "#/components/schemas/ProfileStatus" }
+        redirect: { type: string }
+    OperatorProfileInput:
+      type: object
+      properties:
+        nom: { type: string }
+        prenom: { type: string }
+        telephone: { type: string }
+        pays: { type: integer }
+    OperatorProfileUpdateResult:
+      type: object
+      required: [ok, profile, profile_status, redirect]
+      properties:
+        ok: { type: boolean }
+        profile: { $ref: "#/components/schemas/OperatorProfile" }
+        profile_status: { $ref: "#/components/schemas/ProfileStatus" }
+        redirect: { type: string }
+    ApiError:
+      type: object
+      additionalProperties: true
+

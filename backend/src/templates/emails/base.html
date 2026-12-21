@@ -1,0 +1,50 @@
+{% comment %}
+Gabarit commun des emails. Pensé pour les clients mail (Gmail, Outlook, mobiles) :
+mise en page en tableaux, styles écrits directement dans les balises, aucune image
+ni police externe. Les modèles enfants remplissent les blocs ci-dessous.
+
+Variables attendues : subject, platform.
+{% endcomment %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f4f6;">
+  {# Texte d'aperçu affiché dans la liste des emails, invisible dans le message. #}
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{% block preheader %}{% endblock %}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;">
+    <tr>
+      <td align="center" style="padding:24px 12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;background-color:#ffffff;border-radius:8px;">
+          <tr>
+            <td style="padding:28px 28px 8px 28px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:bold;color:#6b7280;">{{ platform }}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 28px 0 28px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:bold;color:#111827;">{% block title %}{% endblock %}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 28px 0 28px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:22px;color:#374151;">{% block intro %}{% endblock %}</td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:24px 28px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="center" style="background-color:#f3f4f6;border-radius:8px;padding:16px 28px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:32px;line-height:36px;font-weight:bold;letter-spacing:8px;color:#111827;">{{ code }}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 28px 8px 28px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:21px;color:#374151;">Ce code est valable pendant <strong>{{ ttl_minutes }}&nbsp;minutes</strong>. Ne le communiquez à personne : {{ platform }} ne vous le demandera jamais par téléphone ou par message.</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 28px 28px 28px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#6b7280;">{% block footer_note %}{% endblock %}</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

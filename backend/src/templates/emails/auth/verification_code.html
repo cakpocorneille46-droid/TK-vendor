@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Votre code de vérification : {{ code }}{% endblock %}
+{% block title %}Vérifiez votre adresse email{% endblock %}
+{% block intro %}Merci de vous être inscrit sur {{ platform }}. Saisissez ce code pour activer votre compte.{% endblock %}
+{% block footer_note %}Si vous n'avez pas créé de compte, ignorez cet email : rien ne sera activé.{% endblock %}
