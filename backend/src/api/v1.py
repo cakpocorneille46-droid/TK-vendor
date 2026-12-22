@@ -33,7 +33,7 @@ router.register(r"catalog/zones", ZoneViewSet, basename="zone")
 router.register(_ZONE + "/plans", PlanViewSet, basename="plan")
 router.register(_ZONE + "/tickets", TicketViewSet, basename="ticket")
 
-# Encaissement : notifications du prestataire, puis API interne (jeton PAYMENTS_API_TOKEN).
+# Encaissement : notifications du prestataire, puis API interne (jeton PAYMENTS["API_TOKEN"]).
 router.register(
     r"payments/webhooks/(?P<provider>[\w-]+)", WebhookViewSet, basename="payment-webhook"
 )

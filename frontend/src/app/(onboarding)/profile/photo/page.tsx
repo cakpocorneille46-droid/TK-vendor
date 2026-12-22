@@ -26,7 +26,7 @@ export default async function ProfilePhotoPage() {
   if (!res.data.profile_status.is_complete) redirect('/profile/setup');
 
   const p = res.data.profile;
-  const initials = ((p.prenom?.[0] ?? '') + (p.nom?.[0] ?? '') || res.data.user.email.slice(0, 2)).toUpperCase();
+  const initials = ((p.first_name?.[0] ?? '') + (p.last_name?.[0] ?? '') || res.data.user.email.slice(0, 2)).toUpperCase();
   return (
     <PortalLayout>
       <div className="form-kicker">Étape 04 · Photo de profil</div>

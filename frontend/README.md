@@ -6,20 +6,21 @@ Le backend Django reste la source de vérité (comptes, JWT, e-mails, profils).
 ## Démarrer
 
 ```bash
-pnpm install          # ou npm install
+npm ci
 cp .env.example .env.local   # DJANGO_API_URL=http://127.0.0.1:8000 (domaine seul, sans /api)
-pnpm dev
+npm run dev
 ```
 
 ## Architecture
 
 ```
 src/
-├─ middleware.ts          protège /dashboard et /profile/* (cookie absent → /login)
+├─ middleware.ts          protège /dashboard et /profile/*, renouvelle la session
 ├─ app/
 │  ├─ actions.ts          Server Actions : register, verify/resend, login, forgot/reset, profil, logout
 │  ├─ (auth)/             register, verify-email, login, forgot-password
-│  ├─ (portal)/           profile/setup, dashboard (Server Components)
+│  ├─ (onboarding)/       profile/setup, profile/photo
+│  ├─ dashboard/          pages de l'exploitant, actions.ts et dashboard.css
 │  └─ session/expired/    route qui supprime les cookies après un 401 Django
 ├─ components/            layout, bouton d'envoi, formulaires clients
 └─ lib/
@@ -36,15 +37,15 @@ docs/openapi.yaml         contrat de l'API Django (référence)
 - Les redirections se font côté serveur (middleware + `redirect()`), sans flash.
 - Les formulaires utilisent des Server Actions (`useActionState`), sans TanStack Query ni Orval.
 
-## Onboarding et dashboard
+## Parcours
 
-- Parcours : inscription → vérification e-mail → profil (`/profile/setup`) → **photo de profil, facultative** (`/profile/photo`) → dashboard.
-- La photo est réduite dans le navigateur (640 px max) avant envoi, puis envoyée en PATCH multipart (champ `photo`) sur `/v1/accounts/profile/me/`. **Ce contrat n'est pas dans `docs/openapi.yaml` : à confirmer côté Django** (constante `PHOTO_FIELD` dans `actions.ts`).
-- Le dashboard (`/dashboard`) reprend fidèlement `dashboard-wifi-fidele.html`. Son CSS est dans `app/dashboard/dashboard.css`, préfixé `.dash`. Les chiffres sont des données de démonstration (`components/dashboard/data.ts`).
+- Inscription → vérification e-mail → profil (`/profile/setup`) → photo facultative → dashboard.
+- La photo est réduite dans le navigateur (640 px max) puis envoyée en PATCH multipart sur `/v1/accounts/profile/me/`.
+- Le dashboard lit uniquement l'API : vue d'ensemble, ventes, tickets, tarifs, retraits, WiFi zones, notifications, paramètres.
+- La zone choisie dans l'en-tête est gardée dans le cookie `wifi_zone` (vide = toutes les zones).
 
 ## À savoir
 
-- Le refresh du token n'est pas branché : le contrat OpenAPI ne décrit pas d'endpoint de refresh.
-  À l'expiration de l'accès (cookie de 24 h ou 401 Django), l'opérateur est renvoyé vers /login.
-  Le cookie `wifi_refresh` est déjà stocké pour l'ajouter dans `lib/session.ts`.
-- En local, le code de vérification e-mail s'affiche dans les logs du workflow Django.
+- La session (15 min) est renouvelée toute seule dans `middleware.ts`, jusqu'à 7 jours sans visite. Les requêtes simultanées partagent le même renouvellement, gardé en mémoire : avec plusieurs instances Next.js, il faut des sessions « collantes » côté répartiteur.
+- `docs/openapi.yaml` couvre les comptes. L'API complète est décrite par Swagger en développement : `http://127.0.0.1:8000/api/docs/`.
+- La page d'achat du client n'est pas ici : elle est servie par Django (`backend/src/sales/shop_views.py`).

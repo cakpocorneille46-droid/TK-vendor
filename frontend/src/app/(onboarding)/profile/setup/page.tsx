@@ -7,27 +7,13 @@ import { errorMessage } from '@/lib/errors';
 import { fetchProfile, requireToken } from '@/lib/session';
 import type { Country } from '@/lib/types';
 
-// Accepte une liste simple ou paginée, et les noms de champs FR ou EN.
-function normalizeCountries(data: unknown): Country[] {
-  const raw = Array.isArray(data) ? data : (data as { results?: unknown[] })?.results ?? [];
-  return (raw as Record<string, unknown>[])
-    .filter((c) => c && c.id != null)
-    .map((c) => ({
-      id: Number(c.id),
-      code: String(c.code ?? ''),
-      nom: String(c.nom ?? c.name ?? c.code ?? c.id),
-      devise: String(c.devise ?? c.currency ?? c.currency_code ?? ''),
-      langue: String(c.langue ?? c.language ?? ''),
-    }));
-}
-
 export const metadata: Metadata = { title: 'Profil opérateur' };
 
 export default async function ProfileSetupPage() {
   const token = await requireToken();
   const [profile, countries] = await Promise.all([
     fetchProfile(token),
-    django<unknown>('/v1/core/countries/', { token }),
+    django<Country[]>('/v1/core/countries/', { token }),
   ]);
 
   if (!profile.ok || !countries.ok) {
@@ -50,8 +36,8 @@ export default async function ProfileSetupPage() {
       <p className="form-intro">Ces informations permettront de rattacher votre activité WiFi à votre profil opérateur.</p>
       <ProfileForm
         email={profile.data.user.email}
-        countries={normalizeCountries(countries.data)}
-        defaults={{ prenom: p.prenom ?? '', nom: p.nom ?? '', telephone: p.telephone ?? '', pays: (p.country ?? p.pays) == null ? '' : String(p.country ?? p.pays) }}
+        countries={countries.data}
+        defaults={{ first_name: p.first_name ?? '', last_name: p.last_name ?? '', phone: p.phone ?? '', country: String(p.country ?? '') }}
       />
     </PortalLayout>
   );

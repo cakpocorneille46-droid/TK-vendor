@@ -1,21 +1,15 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { ACCESS_COOKIE, PENDING_COOKIE, REFRESH_COOKIE } from './constants';
+import { cache } from 'react';
+import { ACCESS_COOKIE, ACCESS_MAX_AGE, PENDING_COOKIE, REFRESH_COOKIE, REFRESH_MAX_AGE, cookieOptions as base } from './constants';
 import { django } from './django';
 import type { OperatorProfileResult } from './types';
 
-const base = {
-  httpOnly: true,
-  sameSite: 'lax' as const,
-  secure: process.env.NODE_ENV === 'production',
-  path: '/',
-};
-
 export async function saveSession(access: string, refresh: string) {
   const jar = await cookies();
-  jar.set(ACCESS_COOKIE, access, { ...base, maxAge: 60 * 60 * 24 });
-  jar.set(REFRESH_COOKIE, refresh, { ...base, maxAge: 60 * 60 * 24 * 30 });
+  jar.set(ACCESS_COOKIE, access, { ...base, maxAge: ACCESS_MAX_AGE });
+  jar.set(REFRESH_COOKIE, refresh, { ...base, maxAge: REFRESH_MAX_AGE });
   jar.delete(PENDING_COOKIE);
 }
 
@@ -51,9 +45,9 @@ export async function requireToken() {
   return token;
 }
 
-/** Profil de l'opérateur connecté. Un 401 renvoie vers la route qui nettoie la session. */
-export async function fetchProfile(token: string) {
+/** Profil de l'opérateur connecté (une seule requête par page). Un 401 nettoie la session. */
+export const fetchProfile = cache(async (token: string) => {
   const res = await django<OperatorProfileResult>('/v1/accounts/profile/me/', { token });
   if (res.status === 401) redirect('/session/expired');
   return res;
-}
+});
