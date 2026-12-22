@@ -12,8 +12,8 @@ from django.db import models, transaction
 from django.db.models.functions import Lower
 from django.utils import timezone
 
-PUBLIC_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-PUBLIC_ID_LENGTH = 8
+from core.constants import PUBLIC_ID_ALPHABET, PUBLIC_ID_LENGTH
+
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -34,7 +34,7 @@ def profile_photo_path(instance, filename):
     Chemin de stockage d'une photo de profil.
     """
     extension = os.path.splitext(filename)[1].lower()
-    if extension not in PHOTO_EXTENSIONS:
+    if extension not in IMAGE_EXTENSIONS:
         extension = ".jpg"
     return f"images/profile/{uuid.uuid4().hex}{extension}"
 
@@ -115,9 +115,9 @@ class UserProfile(models.Model):
         blank=True,
     )
     photo = models.ImageField(upload_to=profile_photo_path, blank=True)
-    nom = models.CharField(max_length=150, blank=True)
-    prenom = models.CharField(max_length=150, blank=True)
-    telephone = models.CharField(max_length=20, blank=True)
+    last_name = models.CharField(max_length=150, blank=True)
+    first_name = models.CharField(max_length=150, blank=True)
+    phone = models.CharField(max_length=20, blank=True)
 
     def __str__(self):
-        return self.prenom or self.nom or f"profil {self.id}"
+        return self.first_name or self.last_name or f"profil {self.id}"

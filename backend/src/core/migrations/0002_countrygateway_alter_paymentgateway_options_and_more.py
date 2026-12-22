@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
             name='CountryGateway',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('reseaux', core.fields.ReseauxField(default=list, help_text='Réseaux que ce prestataire encaisse dans ce pays (parmi ceux du pays).', verbose_name='réseaux servis')),
+                ('reseaux', core.fields.NetworksField(default=list, help_text='Réseaux que ce prestataire encaisse dans ce pays (parmi ceux du pays).', verbose_name='réseaux servis')),
                 ('priorite', models.PositiveSmallIntegerField(default=1, help_text='1 = essayé en premier. Sert à départager deux prestataires sur un même réseau.', verbose_name='priorité')),
             ],
             options={
@@ -53,7 +53,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='country',
             name='reseaux',
-            field=core.fields.ReseauxField(blank=True, default=list, help_text='Réseaux disponibles dans ce pays, séparés par des virgules : MTN, MOOV, CELTIIS.', verbose_name='réseaux Mobile Money'),
+            field=core.fields.NetworksField(blank=True, default=list, help_text='Réseaux disponibles dans ce pays, séparés par des virgules : MTN, MOOV, CELTIIS.', verbose_name='réseaux Mobile Money'),
         ),
         migrations.AddField(
             model_name='paymentgateway',

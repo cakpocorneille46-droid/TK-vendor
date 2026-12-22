@@ -29,7 +29,7 @@ class Order(models.Model):
     owner_profile = models.CharField(max_length=32)
     owner_email = models.EmailField()
 
-    zone_public_id = models.CharField(max_length=16)
+    zone_public_id = models.CharField(max_length=36)
     zone_name = models.CharField(max_length=255)
     plan_name = models.CharField(max_length=255)
     duration_minutes = models.PositiveIntegerField()
@@ -37,6 +37,10 @@ class Order(models.Model):
     currency = models.CharField(max_length=3)
 
     customer_phone = models.CharField(max_length=20)
+    # Pays, réseau Mobile Money et prestataire de la transaction (vides pour les
+    # lignes antérieures à ces colonnes).
+    country_code = models.CharField(max_length=2, blank=True, default="")
+    network = models.CharField(max_length=20, blank=True, default="")
 
     status = models.CharField(
         max_length=20,
@@ -128,8 +132,8 @@ class OrderTicket(models.Model):
         ]
 
     def __str__(self):
-        etat = "libéré" if self.released_at else "actif"
-        return f"{self.order_id} / {self.ticket_id} ({etat})"
+        state = "libéré" if self.released_at else "is_active"
+        return f"{self.order_id} / {self.ticket_id} ({state})"
 
 
 class Ledger(models.Model):
@@ -137,7 +141,7 @@ class Ledger(models.Model):
     owner_email = models.EmailField()
     order_ref = models.CharField(max_length=PUBLIC_REF_LENGTH, unique=True)
 
-    zone_public_id = models.CharField(max_length=16)
+    zone_public_id = models.CharField(max_length=36)
     zone_name = models.CharField(max_length=255)
     plan_name = models.CharField(max_length=255)
     duration_minutes = models.PositiveIntegerField()
@@ -153,6 +157,11 @@ class Ledger(models.Model):
     owner_share = models.PositiveIntegerField()
 
     payment_ref = models.CharField(max_length=255, unique=True)
+    # Pays, réseau Mobile Money et prestataire de la transaction (vides pour les
+    # lignes antérieures à ces colonnes).
+    country_code = models.CharField(max_length=2, blank=True, default="")
+    network = models.CharField(max_length=20, blank=True, default="")
+    provider = models.CharField(max_length=50, blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -208,6 +217,8 @@ class Ledger(models.Model):
 class Notification(models.Model):
     class Type(models.TextChoices):
         AWAITING_TICKET = "awaiting_ticket", "Client en attente de ticket"
+        PAYOUT_PAID = "payout_paid", "Retrait versé"
+        PAYOUT_FAILED = "payout_failed", "Retrait échoué"
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,

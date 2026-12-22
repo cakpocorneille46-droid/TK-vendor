@@ -25,6 +25,11 @@ class ProviderRejected(ProviderError):
 class ProviderUnavailable(ProviderError):
     """Réponse perdue, délai dépassé, prestataire en panne : on ne sait pas si la demande est passée."""
 
+    def __init__(self, message="", *, provider_payout_id=""):
+        super().__init__(message)
+        # Identifiant du versement chez le prestataire, s'il est connu malgré l'erreur.
+        self.provider_payout_id = provider_payout_id
+
 
 class PayoutNotSupported(PaymentsError):
     """Ce connecteur ne sait pas encore envoyer de versements."""

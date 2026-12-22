@@ -20,11 +20,12 @@ import re
 from collections import Counter, namedtuple
 from contextlib import contextmanager
 
+from django.apps import apps
 from django.db import IntegrityError, transaction
 from django.db.models import Count, IntegerField, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 
-from .models import Plan, Ticket, WifiZone
+from .models import Plan, Ticket, WiFiZone
 
 # Plus grand entier accepté par une colonne PositiveIntegerField sous PostgreSQL.
 # SQLite (développement) accepte bien plus : sans cette borne explicite, une
@@ -97,9 +98,9 @@ def _count_subquery(queryset):
 
 def zones_for(owner):
     """Les WiFi zones d'un exploitant, avec leur nombre de tarifs et de tickets vendables."""
-    return WifiZone.objects.filter(owner=owner).annotate(
+    return WiFiZone.objects.filter(owner=owner).annotate(
         plans_count=_count_subquery(Plan.objects.filter(zone=OuterRef("pk"))),
-        tickets_vendables=_count_subquery(
+        sellable_tickets=_count_subquery(
             Ticket.objects.sellable().filter(zone=OuterRef("pk"))
         ),
     )
@@ -110,7 +111,7 @@ def plans_for(zone):
     return Plan.objects.filter(zone=zone).annotate(
         stock=_count_subquery(
             Ticket.objects.sellable().filter(
-                zone=OuterRef("zone"), duree_minutes=OuterRef("duree_minutes")
+                zone=OuterRef("zone"), duration=OuterRef("duration")
             )
         ),
     )
@@ -129,51 +130,51 @@ def zone_stock(zone):
     `en_vente` est exactement ce que la page d'achat proposera : les tickets
     vendables, à condition que le tarif de cette durée existe et soit actif.
     """
-    plans = {plan.duree_minutes: plan for plan in zone.plans.all()}
+    plans = {plan.duration: plan for plan in zone.plans.all()}
 
-    def empty_line(duree):
+    def empty_line(duration):
         return {
-            "duree_minutes": duree,
-            "disponibles": 0,
-            "inactifs": 0,
-            "reserves": 0,
-            "vendus": 0,
+            "duration": duration,
+            "available": 0,
+            "inactive": 0,
+            "reserved": 0,
+            "sold": 0,
         }
 
-    lines = {duree: empty_line(duree) for duree in plans}
+    lines = {duration: empty_line(duration) for duration in plans}
 
     rows = (
         Ticket.objects.filter(zone=zone)
         .order_by()
-        .values("duree_minutes", "statut", "is_active")
+        .values("duration", "status", "is_active")
         .annotate(n=Count("pk"))
     )
     for row in rows:
-        line = lines.setdefault(row["duree_minutes"], empty_line(row["duree_minutes"]))
-        if row["statut"] == Ticket.Statut.DISPONIBLE:
-            key = "disponibles" if row["is_active"] else "inactifs"
-        elif row["statut"] == Ticket.Statut.RESERVE:
-            key = "reserves"
+        line = lines.setdefault(row["duration"], empty_line(row["duration"]))
+        if row["status"] == Ticket.Status.AVAILABLE:
+            key = "available" if row["is_active"] else "inactive"
+        elif row["status"] == Ticket.Status.RESERVED:
+            key = "reserved"
         else:
-            key = "vendus"
+            key = "sold"
         line[key] += row["n"]
 
     result = []
-    for duree in sorted(lines):
-        line = lines[duree]
-        plan = plans.get(duree)
-        line["sans_tarif"] = plan is None
-        line["tarif"] = (
+    for duration in sorted(lines):
+        line = lines[duration]
+        plan = plans.get(duration)
+        line["without_plan"] = plan is None
+        line["plan"] = (
             None
             if plan is None
             else {
                 "id": plan.pk,
-                "nom": plan.nom,
-                "prix": plan.prix,
+                "name": plan.name,
+                "price": plan.price,
                 "is_active": plan.is_active,
             }
         )
-        line["en_vente"] = line["disponibles"] if plan is not None and plan.is_active else 0
+        line["on_sale"] = line["available"] if plan is not None and plan.is_active else 0
         result.append(line)
     return result
 
@@ -183,10 +184,10 @@ def zone_stock(zone):
 ZONE_DUPLICATE = "Vous avez déjà une WiFi zone de ce nom."
 
 
-def create_zone(owner, nom, city, area, is_active=True):
+def create_zone(owner, name, city, area, is_active=True):
     with _duplicates_as_error(ZONE_DUPLICATE):
-        return WifiZone.objects.create(
-            owner=owner, nom=nom, city=city, area=area, is_active=is_active
+        return WiFiZone.objects.create(
+            owner=owner, name=name, city=city, area=area, is_active=is_active
         )
 
 
@@ -203,9 +204,25 @@ def delete_zone(zone):
     Retourne ce qui a été supprimé, pour que l'exploitant voie l'ampleur.
     """
     with transaction.atomic():
+        tickets = zone.tickets.select_for_update()
+        if tickets.filter(status=Ticket.Status.RESERVED).exists():
+            raise NotEditableError(
+                "Un client est en train de payer un ticket de cette zone. "
+                "Désactivez la zone, puis réessayez dans quelques minutes."
+            )
         deleted = {"plans": zone.plans.count(), "tickets": zone.tickets.count()}
+        _forget_order_links(zone.tickets.all())
         zone.delete()
     return deleted
+
+
+def _forget_order_links(tickets):
+    """
+    Retire le lien technique entre des tickets et leurs anciennes commandes, qui
+    empêcherait leur suppression. Le code livré reste dans le cahier de compte.
+    """
+    OrderTicket = apps.get_model("sales", "OrderTicket")
+    OrderTicket.objects.filter(ticket__in=tickets).delete()
 
 
 # ─── Tarifs ───────────────────────────────────────────────────────────────
@@ -215,13 +232,13 @@ PLAN_DUPLICATE = (
 )
 
 
-def create_plan(zone, nom, duree_minutes, prix, is_active=True):
+def create_plan(zone, name, duration, price, is_active=True):
     with _duplicates_as_error(PLAN_DUPLICATE):
         return Plan.objects.create(
             zone=zone,
-            nom=nom,
-            duree_minutes=duree_minutes,
-            prix=prix,
+            name=name,
+            duration=duration,
+            price=price,
             is_active=is_active,
         )
 
@@ -264,7 +281,7 @@ def check_ticket_editable(ticket, fields):
     Un champ renvoyé avec sa valeur actuelle n'est pas une modification (un PUT
     complet doit passer).
     """
-    if ticket.statut == Ticket.Statut.DISPONIBLE:
+    if ticket.status == Ticket.Status.AVAILABLE:
         return
     changed = {
         name for name, value in fields.items() if getattr(ticket, name) != value
@@ -313,14 +330,14 @@ def clean_ticket_identity(code, username):
     return code, username
 
 
-def create_ticket(zone, code, duree_minutes, username, is_active=True):
+def create_ticket(zone, code, duration, username, is_active=True):
     code, username = clean_ticket_identity(code, username)
     with _duplicates_as_error("Ce ticket existe déjà dans cette WiFi zone."):
         return Ticket.objects.create(
             zone=zone,
             code=code,
             username=username,
-            duree_minutes=duree_minutes,
+            duration=duration,
             is_active=is_active,
         )
 
@@ -349,17 +366,21 @@ def update_ticket(ticket, **fields):
 
 def delete_ticket(ticket):
     """
-    Supprime un ticket disponible. Le contrôle du statut et la suppression se
-    font dans une seule requête : aucun instant où le ticket pourrait être
-    réservé entre les deux.
+    Supprime un ticket disponible. Un ticket réservé ou vendu est refusé.
     """
-    deleted, _ = Ticket.objects.filter(
-        pk=ticket.pk, statut=Ticket.Statut.DISPONIBLE
-    ).delete()
-    if not deleted:
-        raise NotEditableError(
-            "Un ticket réservé ou vendu ne peut pas être supprimé."
+    with transaction.atomic():
+        # Verrou : aucune commande ne peut réserver ce ticket pendant la suppression.
+        locked = (
+            Ticket.objects.select_for_update()
+            .filter(pk=ticket.pk, status=Ticket.Status.AVAILABLE)
+            .first()
         )
+        if locked is None:
+            raise NotEditableError(
+                "Un ticket réservé ou vendu ne peut pas être supprimé."
+            )
+        _forget_order_links([locked])
+        locked.delete()
 
 
 # ─── Import de tickets (export CSV de Mikhmon) ────────────────────────────
@@ -380,7 +401,7 @@ IMPORT_RACE = (
 # limite de paramètres de certaines bases.
 _LOOKUP_CHUNK = 500
 
-TicketRow = namedtuple("TicketRow", "line username code duree_minutes")
+TicketRow = namedtuple("TicketRow", "line username code duration")
 
 _DURATION_MINUTES = {"w": 7 * 24 * 60, "d": 24 * 60, "h": 60, "m": 1}
 _DURATION_FORMAT = re.compile(r"(?:\d+[wdhm])+")
@@ -547,15 +568,15 @@ def add_tickets(zone, rows):
                         zone=zone,
                         code=row.code,
                         username=row.username,
-                        duree_minutes=row.duree_minutes,
+                        duration=row.duration,
                     )
                     for row in to_create
                 ],
                 batch_size=500,
             )
 
-    plan_durations = set(zone.plans.values_list("duree_minutes", flat=True))
-    counts = Counter(row.duree_minutes for row in to_create)
+    plan_durations = set(zone.plans.values_list("duration", flat=True))
+    counts = Counter(row.duration for row in to_create)
     return {
         "total": len(rows),
         "imported": len(to_create),
@@ -566,11 +587,11 @@ def add_tickets(zone, rows):
         # Un ticket dont la durée n'a pas de tarif est importé mais invendable.
         "by_duration": [
             {
-                "duree_minutes": duree,
-                "count": counts[duree],
-                "sans_tarif": duree not in plan_durations,
+                "duration": duration,
+                "count": counts[duration],
+                "without_plan": duration not in plan_durations,
             }
-            for duree in sorted(counts)
+            for duration in sorted(counts)
         ],
     }
 

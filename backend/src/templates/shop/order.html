@@ -1,0 +1,36 @@
+{% extends "shop/base.html" %}{% load shop %}
+{% block head %}{% if refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}{% endblock %}
+{% block title %}{% if order.status == "delivered" %}Votre ticket{% else %}Votre commande{% endif %} · {{ order.zone_name }}{% endblock %}
+{% block content %}
+{% if order.status == "delivered" %}
+<h1>Votre ticket est prêt</h1>
+<p class="mu">Retournez sur la page de connexion du WiFi et saisissez-le.</p>
+<div class="k">
+{% if ticket.username and ticket.username != ticket.code %}
+<p class="mu">Identifiant</p><div class="c">{{ ticket.username }}</div>
+<p class="mu">Mot de passe</p><div class="c">{{ ticket.code }}</div>
+{% else %}<p class="mu">Code</p><div class="c">{{ ticket.code }}</div>{% endif %}
+</div>
+{% elif order.status == "awaiting_ticket" %}
+<h1>Paiement reçu, ticket en attente</h1>
+<p>Le dernier ticket vient d'être pris par un autre client. Le responsable du WiFi est prévenu : votre ticket s'affichera sur cette page dès que le stock sera complété.</p>
+<p><strong>Ne payez pas une deuxième fois.</strong> Gardez la référence ci-dessous.</p>
+{% elif order.status == "pending" %}
+<h1>Validez sur votre téléphone</h1>
+<p>Une demande de {{ order.price|money }} {{ order.currency|currency_label }} a été envoyée{% if order.network %} par {{ order.network }}{% endif %}. Saisissez votre code secret Mobile Money sur le téléphone pour confirmer.</p>
+<p class="mu">Cette page se met à jour toute seule. Ne payez pas une deuxième fois.</p>
+{% if payment_url %}<a class="b" href="{{ payment_url }}">Continuer le paiement</a>{% endif %}
+{% if simulation %}
+<div class="k"><h2>Mode démonstration</h2><p class="mu">Aucun argent ne circule. Choisissez ce que fait le client.</p>
+<form method="post" action="{% url 'shop:simulate' order.public_ref %}"><button name="outcome" value="success">Le client paie</button><button class="s" name="outcome" value="failed">Le client refuse</button></form></div>
+{% endif %}
+{% else %}
+<h1>Le paiement n'a pas abouti</h1>
+<p>Il a été refusé, ou n'a pas été validé à temps. Aucun ticket n'a été vendu.</p>
+<p class="mu">Si votre compte a quand même été débité, ne payez pas à nouveau : rechargez cette page dans quelques minutes, votre ticket s'affichera ici.</p>
+<a class="b" href="{% url 'shop:zone' order.zone_public_id %}">Recommencer</a>
+<a class="b s" href="">Recharger cette page</a>
+{% endif %}
+<p class="mu">{{ order.plan_name }} · {{ order.price|money }} {{ order.currency|currency_label }} · {{ order.zone_name }}<br>Référence : <span class="ref">{{ order.public_ref }}</span></p>
+<p class="mu">Notez cette référence : elle permet de retrouver votre ticket si vous fermez la page.</p>
+{% endblock %}

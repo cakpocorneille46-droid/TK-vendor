@@ -37,7 +37,7 @@ AUTH = "/api/v1/accounts/auth/"
 PROFILE = "/api/v1/accounts/profile/"
 
 # Données de base d'un pays de test (le code et le nom sont passés à make_country).
-COUNTRY_DATA = {"devise": "XOF", "taux_commission": "12.00", "retrait_minimum": 1000}
+COUNTRY_DATA = {"currency": "XOF", "networks": ["MTN"], "commission_rate": "12.00", "minimum_payout": 1000}
 
 PASSWORD = "StrongPass123!"
 
@@ -45,17 +45,18 @@ MEDIA_TEST_ROOT = tempfile.mkdtemp(prefix="accounts_tests_media_")
 atexit.register(shutil.rmtree, MEDIA_TEST_ROOT, ignore_errors=True)
 
 
-def make_country(code="BJ", nom="Bénin", actif=True):
+def make_country(code="BJ", name="Bénin", is_active=True):
     """Un pays de test. Actif par défaut : il a alors forcément une passerelle."""
     Country = apps.get_model("core", "Country")
     Gateway = apps.get_model("core", "PaymentGateway")
     gateway = Gateway.objects.get_or_create(
-        code="test-gateway", defaults={"nom": "Passerelle de test", "is_active": True}
+        provider="test-gateway", defaults={"name": "Passerelle de test", "is_active": True}
     )[0]
-    return Country.objects.get_or_create(
-        code=code,
-        defaults={**COUNTRY_DATA, "nom": nom, "gateway": gateway, "is_active": actif},
+    country = Country.objects.get_or_create(
+        code=code, defaults={**COUNTRY_DATA, "name": name, "is_active": is_active}
     )[0]
+    country.country_gateways.get_or_create(gateway=gateway, defaults={"networks": ["MTN"]})
+    return country
 
 
 def make_png(name="photo.png"):
@@ -67,9 +68,9 @@ def make_png(name="photo.png"):
 def complete_profile(user):
     profile = user.profile
     profile.country = make_country()
-    profile.nom = "Kossou"
-    profile.prenom = "Ama"
-    profile.telephone = "+22997000000"
+    profile.last_name = "Kossou"
+    profile.first_name = "Ama"
+    profile.phone = "+22997000000"
     profile.save()
 
 
@@ -104,7 +105,7 @@ class ModelTests(BaseAPITestCase):
     def test_profile_created_automatically_and_empty(self):
         user = self.make_user()
         profile = user.profile
-        self.assertEqual((profile.nom, profile.prenom, profile.telephone), ("", "", ""))
+        self.assertEqual((profile.last_name, profile.first_name, profile.phone), ("", "", ""))
         self.assertIsNone(profile.country)
         self.assertFalse(profile.photo)
 
@@ -447,7 +448,7 @@ class ProfileGateTests(BaseAPITestCase):
 
     def test_partially_filled_profile_refused(self):
         user = self.make_user()
-        user.profile.nom = "Kossou"
+        user.profile.last_name = "Kossou"
         user.profile.save()
         self.assertEqual(self.call(user).status_code, 403)
 
@@ -469,11 +470,11 @@ class ProfileGateTests(BaseAPITestCase):
 
     def test_completion_reports_missing_fields(self):
         user = self.make_user()
-        user.profile.nom = "Kossou"
+        user.profile.last_name = "Kossou"
         user.profile.save()
         result = check_profile_completion(user)
         self.assertFalse(result["is_complete"])
-        self.assertEqual(set(result["missing_fields"]), {"prenom", "telephone", "country"})
+        self.assertEqual(set(result["missing_fields"]), {"first_name", "phone", "country"})
         self.assertEqual(result["completion_percentage"], 25)
 
     def test_profile_without_country_is_incomplete(self):
@@ -507,7 +508,7 @@ class ProfileTests(BaseAPITestCase):
         self.assertIsNone(resp.data["profile"]["photo_url"])
 
     def test_partial_update_keeps_profile_incomplete(self):
-        resp = self.client.patch(PROFILE + "me/", {"nom": "Kossou"}, format="json")
+        resp = self.client.patch(PROFILE + "me/", {"last_name": "Kossou"}, format="json")
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["profile_status"]["is_complete"])
         self.assertEqual(resp.data["redirect"], "/profile/setup")
@@ -516,9 +517,9 @@ class ProfileTests(BaseAPITestCase):
         resp = self.client.patch(
             PROFILE + "me/",
             {
-                "nom": "Kossou",
-                "prenom": "Ama",
-                "telephone": "+229 97 00 00 00",
+                "last_name": "Kossou",
+                "first_name": "Ama",
+                "phone": "+229 97 00 00 00",
                 "country": self.country.pk,
             },
             format="json",
@@ -527,7 +528,7 @@ class ProfileTests(BaseAPITestCase):
         self.assertTrue(resp.data["profile_status"]["is_complete"])
         self.assertEqual(resp.data["redirect"], "/dashboard")
         self.user.profile.refresh_from_db()
-        self.assertEqual(self.user.profile.telephone, "+22997000000")
+        self.assertEqual(self.user.profile.phone, "+22997000000")
 
     def test_country_can_be_set_in_profile(self):
         resp = self.client.patch(PROFILE + "me/", {"country": self.country.pk}, format="json")
@@ -576,7 +577,7 @@ class ProfileTests(BaseAPITestCase):
         self.assertEqual(self.user.profile.country, self.country)
 
     def test_inactive_country_is_rejected(self):
-        inactive = make_country("NE", "Niger", actif=False)
+        inactive = make_country("NE", "Niger", is_active=False)
         resp = self.client.patch(PROFILE + "me/", {"country": inactive.pk}, format="json")
         self.assertEqual(resp.status_code, 400)
         self.assertIn("country", resp.data)
@@ -588,7 +589,7 @@ class ProfileTests(BaseAPITestCase):
         self.country.is_active = False
         self.country.save()
         resp = self.client.patch(
-            PROFILE + "me/", {"country": self.country.pk, "nom": "Kossou"}, format="json"
+            PROFILE + "me/", {"country": self.country.pk, "last_name": "Kossou"}, format="json"
         )
         self.assertEqual(resp.status_code, 200)
 
@@ -599,9 +600,9 @@ class ProfileTests(BaseAPITestCase):
         self.assertEqual(resp.status_code, 400)
 
     def test_invalid_phone_rejected(self):
-        resp = self.client.patch(PROFILE + "me/", {"telephone": "abc"}, format="json")
+        resp = self.client.patch(PROFILE + "me/", {"phone": "abc"}, format="json")
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("telephone", resp.data)
+        self.assertIn("phone", resp.data)
 
     def test_profile_id_cannot_be_modified(self):
         original = self.user.profile.profile_id

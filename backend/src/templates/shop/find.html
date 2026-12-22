@@ -1,0 +1,11 @@
+{% extends "shop/base.html" %}
+{% block title %}Retrouver un ticket{% endblock %}
+{% block content %}
+<h1>Retrouver un ticket</h1>
+<p class="mu">Saisissez la référence affichée au moment du paiement.</p>
+{% if error %}<p class="er" role="alert">Cette référence n'est pas valable : elle contient 12 lettres et chiffres.</p>{% endif %}
+<form><label class="t" for="ref">Référence de commande</label>
+<input id="ref" type="text" name="ref" required maxlength="20" autocapitalize="characters" autocomplete="off" value="{{ typed }}">
+<button>Afficher mon ticket</button></form>
+{% endblock %}
+{% block footer %}{% endblock %}

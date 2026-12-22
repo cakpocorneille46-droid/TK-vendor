@@ -3,9 +3,9 @@
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { ACCESS_COOKIE } from '@/lib/constants';
+import { ACCESS_COOKIE, REFRESH_COOKIE } from '@/lib/constants';
 import { django } from '@/lib/django';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage, fieldLabel } from '@/lib/errors';
 import { clearSession, saveSession, setPending } from '@/lib/session';
 import type {
   AuthSession,
@@ -136,12 +136,12 @@ export async function forgotPasswordAction(_: FormState, data: FormData): Promis
 
 export async function updateProfileAction(_: FormState, data: FormData): Promise<FormState> {
   const values = {
-    prenom: text(data, 'prenom'),
-    nom: text(data, 'nom'),
-    telephone: text(data, 'telephone'),
-    pays: text(data, 'pays'),
+    first_name: text(data, 'first_name'),
+    last_name: text(data, 'last_name'),
+    phone: text(data, 'phone'),
+    country: text(data, 'country'),
   };
-  const countryId = Number(values.pays);
+  const countryId = Number(values.country);
   if (!Number.isInteger(countryId) || countryId <= 0) {
     return { error: 'Veuillez sélectionner un pays dans la liste.', values };
   }
@@ -151,7 +151,7 @@ export async function updateProfileAction(_: FormState, data: FormData): Promise
   const res = await django<OperatorProfileUpdateResult>('/v1/accounts/profile/me/', {
     method: 'PATCH',
     token,
-    body: { nom: values.nom, prenom: values.prenom, telephone: values.telephone, country: countryId },
+    body: { last_name: values.last_name, first_name: values.first_name, phone: values.phone, country: countryId },
   });
   if (res.status === 401) redirect('/session/expired');
   if (!res.ok || !res.data.ok) {
@@ -164,11 +164,10 @@ export async function updateProfileAction(_: FormState, data: FormData): Promise
   }
   // Profil complet : on passe à l'étape photo (facultative) avant le dashboard.
   if (res.data.profile_status.is_complete) redirect('/profile/photo');
-  const missing = res.data.profile_status.missing_fields.join(', ');
+  const missing = res.data.profile_status.missing_fields.map(fieldLabel).join(', ');
   return { error: `Profil incomplet : ${missing || 'certains champs sont encore requis.'}`, values };
 }
 
-// Contrat à confirmer côté Django : PATCH multipart sur le profil, champ « photo ».
 const PHOTO_FIELD = 'photo';
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
@@ -200,6 +199,11 @@ export async function uploadPhotoAction(_: FormState, data: FormData): Promise<F
 }
 
 export async function logoutAction() {
+  // On révoque aussi la session côté Django ; un échec n'empêche pas de se déconnecter ici.
+  const jar = await cookies();
+  const refresh = jar.get(REFRESH_COOKIE)?.value;
+  const token = jar.get(ACCESS_COOKIE)?.value;
+  if (refresh) await django('/v1/accounts/auth/logout/', { method: 'POST', token, body: { refresh } });
   await clearSession();
   redirect('/login');
 }

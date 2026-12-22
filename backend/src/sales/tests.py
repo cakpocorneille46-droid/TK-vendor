@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import User
-from catalog.models import Plan, Ticket, WifiZone
+from catalog.models import Plan, Ticket, WiFiZone
 from core.models import Country, CountryGateway, PaymentGateway
 from payments import services as payments_services
 from payments.exceptions import ProviderRejected
@@ -17,32 +17,32 @@ from . import services
 from .models import Ledger, Notification, Order, OrderTicket
 
 
-def make_zone(nom="Zone A", email="exploitant@example.com", with_country=True):
+def make_zone(name="Zone A", email="exploitant@example.com", with_country=True):
     user = User.objects.create_user(email, "motdepasse-solide-1")
     if with_country:
         country, _ = Country.objects.get_or_create(
             code="BJ",
             defaults=dict(
-                nom="Bénin", devise="XOF", taux_commission=12, retrait_minimum=1000,
-                reseaux=["MTN", "MOOV", "CELTIIS"],
+                name="Bénin", currency="XOF", commission_rate=12, minimum_payout=1000,
+                networks=["MTN", "MOOV", "CELTIIS"],
             ),
         )
         gateway, _ = PaymentGateway.objects.get_or_create(
-            provider="fake", defaults=dict(nom="Fake", is_active=True)
+            provider="fake", defaults=dict(name="Fake", is_active=True)
         )
         CountryGateway.objects.get_or_create(
-            country=country, gateway=gateway, defaults=dict(reseaux=["MTN", "MOOV"])
+            country=country, gateway=gateway, defaults=dict(networks=["MTN", "MOOV"])
         )
         user.profile.country = country
         user.profile.save()
-    zone = WifiZone.objects.create(owner=user, nom=nom, city="Cotonou", area="Akpakpa")
-    Plan.objects.create(zone=zone, nom="1 heure", duree_minutes=60, prix=200)
+    zone = WiFiZone.objects.create(owner=user, name=name, city="Cotonou", area="Akpakpa")
+    Plan.objects.create(zone=zone, name="1 heure", duration=60, price=200)
     return zone
 
 
-def add_tickets(zone, n, duree=60, prefix="T"):
+def add_tickets(zone, n, duration=60, prefix="T"):
     return [
-        Ticket.objects.create(zone=zone, code=f"{prefix}{i}", username=f"{prefix}{i}", duree_minutes=duree)
+        Ticket.objects.create(zone=zone, code=f"{prefix}{i}", username=f"{prefix}{i}", duration=duration)
         for i in range(n)
     ]
 
@@ -63,17 +63,17 @@ class CreateOrderTests(TestCase):
         order = order_for(self.zone, now=self.now)
         self.assertEqual(order.status, Order.Status.PENDING)
         self.assertEqual((order.price, order.currency, order.plan_name), (200, "XOF", "1 heure"))
-        self.assertEqual(order.zone_public_id, self.zone.public_id)
+        self.assertEqual(order.zone_public_id, str(self.zone.public_id))
         self.assertEqual(order.expires_at, self.now + services.ORDER_TTL)
         link = order.ticket_links.get()
         self.assertIsNone(link.released_at)
         link.ticket.refresh_from_db()
-        self.assertEqual(link.ticket.statut, Ticket.Statut.RESERVE)
+        self.assertEqual(link.ticket.status, Ticket.Status.RESERVED)
         self.assertEqual(link.ticket.reserved_at, self.now)
 
     def test_le_prix_copie_ne_suit_pas_les_changements_de_tarif(self):
         order = order_for(self.zone)
-        Plan.objects.filter(zone=self.zone).update(prix=999)
+        Plan.objects.filter(zone=self.zone).update(price=999)
         order.refresh_from_db()
         self.assertEqual(order.price, 200)
 
@@ -91,8 +91,8 @@ class CreateOrderTests(TestCase):
 
     def test_ne_prend_ni_autre_duree_ni_autre_zone_ni_ticket_inactif(self):
         Ticket.objects.filter(pk=self.tickets[0].pk).update(is_active=False)
-        Ticket.objects.filter(pk=self.tickets[1].pk).update(duree_minutes=120)
-        autre = make_zone(nom="Zone B", email="autre@example.com")
+        Ticket.objects.filter(pk=self.tickets[1].pk).update(duration=120)
+        autre = make_zone(name="Zone B", email="autre@example.com")
         add_tickets(autre, 3, prefix="B")
         with self.assertRaises(services.OutOfStock):
             order_for(self.zone)
@@ -100,7 +100,7 @@ class CreateOrderTests(TestCase):
     def test_zone_inconnue_ou_inactive(self):
         with self.assertRaises(services.ZoneUnavailable):
             services.create_order(zone_public_id="ZZZZZZZZ", duration_minutes=60, customer_phone="+229600")
-        WifiZone.objects.filter(pk=self.zone.pk).update(is_active=False)
+        WiFiZone.objects.filter(pk=self.zone.pk).update(is_active=False)
         with self.assertRaises(services.ZoneUnavailable):
             order_for(self.zone)
 
@@ -112,11 +112,11 @@ class CreateOrderTests(TestCase):
             order_for(self.zone)
 
     def test_exploitant_sans_pays(self):
-        zone = make_zone(nom="Zone C", email="sanspays@example.com", with_country=False)
+        zone = make_zone(name="Zone C", email="sanspays@example.com", with_country=False)
         add_tickets(zone, 1, prefix="C")
         with self.assertRaises(services.CountryMissing):
             order_for(zone)
-        self.assertEqual(Ticket.objects.filter(zone=zone, statut=Ticket.Statut.RESERVE).count(), 0)
+        self.assertEqual(Ticket.objects.filter(zone=zone, status=Ticket.Status.RESERVED).count(), 0)
 
     def test_limite_de_commandes_en_attente_par_telephone(self):
         add_tickets(self.zone, 5, prefix="X")
@@ -144,7 +144,7 @@ class ReleaseExpiredTests(TestCase):
         self.assertEqual(services.release_expired_orders(now=later), 1)
         order.refresh_from_db(); ticket.refresh_from_db()
         self.assertEqual(order.status, Order.Status.FAILED)
-        self.assertEqual(ticket.statut, Ticket.Statut.DISPONIBLE)
+        self.assertEqual(ticket.status, Ticket.Status.AVAILABLE)
         self.assertIsNone(ticket.reserved_at)
         link = order.ticket_links.get()
         self.assertEqual(link.released_at, later)
@@ -164,7 +164,7 @@ class ReleaseExpiredTests(TestCase):
         self.assertEqual(services.release_expired_orders(now=later), 0)
         ticket = order.ticket_links.get().ticket
         ticket.refresh_from_db()
-        self.assertEqual(ticket.statut, Ticket.Statut.RESERVE)
+        self.assertEqual(ticket.status, Ticket.Status.RESERVED)
 
     def test_ticket_libere_peut_etre_reserve_par_une_autre_commande(self):
         first = order_for(self.zone, phone="+22960000001", now=self.t0)
@@ -179,10 +179,10 @@ class ReleaseExpiredTests(TestCase):
     def test_ne_touche_pas_un_ticket_deja_vendu(self):
         order = order_for(self.zone, now=self.t0)
         ticket = order.ticket_links.get().ticket
-        Ticket.objects.filter(pk=ticket.pk).update(statut=Ticket.Statut.VENDU, delivered_at=self.t0)
+        Ticket.objects.filter(pk=ticket.pk).update(status=Ticket.Status.SOLD, delivered_at=self.t0)
         services.release_expired_orders(now=self.t0 + services.ORDER_TTL + timedelta(seconds=1))
         ticket.refresh_from_db()
-        self.assertEqual(ticket.statut, Ticket.Statut.VENDU)
+        self.assertEqual(ticket.status, Ticket.Status.SOLD)
 
 
 class OrderTicketConstraintTests(TestCase):
@@ -195,7 +195,7 @@ class OrderTicketConstraintTests(TestCase):
         self.other = order_for(self.zone, phone="+22960000002")
         self.ticket = self.order.ticket_links.get().ticket
         self.free_ticket = Ticket.objects.create(
-            zone=self.zone, code="F", username="F", duree_minutes=60
+            zone=self.zone, code="F", username="F", duration=60
         )
 
     def test_un_ticket_ne_peut_pas_etre_lie_a_deux_commandes(self):
@@ -263,8 +263,8 @@ class SplitPriceTests(TestCase):
         self.assertEqual(services.split_price(104, 1200), (12, 92))  # 12,48 -> 12
 
     def test_commission_en_points_de_base(self):
-        self.assertEqual(services.commission_bp(Country(taux_commission="12.00")), 1200)
-        self.assertEqual(services.commission_bp(Country(taux_commission="12.5")), 1250)
+        self.assertEqual(services.commission_bp(Country(commission_rate="12.00")), 1200)
+        self.assertEqual(services.commission_bp(Country(commission_rate="12.5")), 1250)
 
     def test_signaux_branches(self):
         for signal in (payment_confirmed, payment_failed, payment_expired):
@@ -285,7 +285,7 @@ class StartPaymentTests(TestCase):
         self.assertEqual((payment.amount, payment.currency), (200, "XOF"))
         self.assertEqual(payment.caller_reference, self.order.public_ref)
         self.assertEqual(payment.provider, "fake")
-        self.assertEqual(payment.metadata, {"phone_number": "+22960000001", "operator": "MTN"})
+        self.assertEqual(payment.metadata, {"phone_number": "+22960000001", "operator": "MTN", "country": "BJ"})
         # le paiement expire en même temps que la commande (à la minute près)
         self.assertLessEqual(abs(payment.expires_at - self.order.expires_at), timedelta(minutes=1))
 
@@ -317,8 +317,8 @@ class StartPaymentTests(TestCase):
     }})
     def test_bascule_sur_le_prestataire_suivant_apres_un_refus(self):
         country = Country.objects.get(code="BJ")
-        bad = PaymentGateway.objects.create(provider="bad", nom="Bad", is_active=True)
-        CountryGateway.objects.create(country=country, gateway=bad, reseaux=["MTN"], priorite=0)
+        bad = PaymentGateway.objects.create(provider="bad", name="Bad", is_active=True)
+        CountryGateway.objects.create(country=country, gateway=bad, networks=["MTN"], priority=0)
         payment = services.start_payment(self.order, network="MTN", now=self.now)
         self.assertEqual(payment.provider, "fake")
         self.assertEqual(payment.status, Payment.Status.PENDING)
@@ -348,7 +348,7 @@ class ConfirmPaymentTests(TestCase):
         self.assertEqual(self.order.status, Order.Status.DELIVERED)
         self.assertIsNotNone(self.order.paid_at)
         self.assertIsNotNone(self.order.delivered_at)
-        self.assertEqual(ticket.statut, Ticket.Statut.VENDU)
+        self.assertEqual(ticket.status, Ticket.Status.SOLD)
         self.assertIsNotNone(ticket.delivered_at)
 
         ledger = Ledger.objects.get()
@@ -364,16 +364,16 @@ class ConfirmPaymentTests(TestCase):
             services.confirm_order_payment(self.payment)
         self.assertEqual(Ledger.objects.count(), 1)
         self.assertEqual(OrderTicket.objects.count(), 1)
-        self.assertEqual(Ticket.objects.filter(statut=Ticket.Statut.VENDU).count(), 1)
+        self.assertEqual(Ticket.objects.filter(status=Ticket.Status.SOLD).count(), 1)
 
     def test_la_commission_est_celle_du_pays_a_la_livraison_puis_figee(self):
-        Country.objects.filter(code="BJ").update(taux_commission=30)
+        Country.objects.filter(code="BJ").update(commission_rate=30)
         announce(self.payment)
         ledger = Ledger.objects.get()
         self.assertEqual(
             (ledger.commission_rate, ledger.platform_share, ledger.owner_share), (3000, 60, 140)
         )
-        Country.objects.filter(code="BJ").update(taux_commission=5)  # plus tard : sans effet
+        Country.objects.filter(code="BJ").update(commission_rate=5)  # plus tard : sans effet
         self.assertEqual(Ledger.objects.get().commission_rate, 3000)
 
     def test_pays_introuvable_a_la_livraison_fait_echouer_l_annonce(self):
@@ -385,7 +385,7 @@ class ConfirmPaymentTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.PENDING)  # rien n'a bougé
         self.assertEqual(Ledger.objects.count(), 0)
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.RESERVE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.RESERVED)
 
     def test_montant_different_fait_echouer_l_annonce(self):
         Order.objects.filter(pk=self.order.pk).update(price=999)
@@ -427,7 +427,7 @@ class LatePaymentTests(TestCase):
 
     def test_la_commande_etait_bien_expiree(self):
         self.assertEqual(self.order.status, Order.Status.FAILED)
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.DISPONIBLE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.AVAILABLE)
 
     def test_paiement_tardif_avec_un_autre_ticket_disponible(self):
         add_tickets(self.zone, 1, prefix="N")  # un second ticket existe
@@ -436,7 +436,7 @@ class LatePaymentTests(TestCase):
         self.assertEqual(self.order.status, Order.Status.DELIVERED)
         self.assertEqual(Ledger.objects.count(), 1)
         self.assertEqual(self.order.ticket_links.filter(released_at__isnull=True).count(), 1)
-        self.assertEqual(Ticket.objects.filter(statut=Ticket.Statut.VENDU).count(), 1)
+        self.assertEqual(Ticket.objects.filter(status=Ticket.Status.SOLD).count(), 1)
 
     def test_paiement_tardif_quand_un_autre_client_a_pris_le_ticket(self):
         # Koffi prend le seul ticket pendant qu'Awa n'a pas encore validé.
@@ -448,7 +448,7 @@ class LatePaymentTests(TestCase):
         self.assertEqual(Ledger.objects.count(), 0)
         koffi.refresh_from_db()
         self.assertEqual(koffi.status, Order.Status.PENDING)  # Koffi garde son ticket
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.RESERVE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.RESERVED)
         note = Notification.objects.get()
         self.assertEqual(note.type, Notification.Type.AWAITING_TICKET)
         self.assertIn(self.order.public_ref, note.message)
@@ -485,14 +485,14 @@ class FailedPaymentTests(TestCase):
         announce(self.payment, Payment.Status.FAILED)
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.FAILED)
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.DISPONIBLE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.AVAILABLE)
         self.assertEqual(self.order.ticket_links.get().released_at is not None, True)
 
     def test_paiement_expire_libere_aussi(self):
         announce(self.payment, Payment.Status.EXPIRED)
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.FAILED)
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.DISPONIBLE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.AVAILABLE)
 
     def test_un_autre_paiement_en_cours_garde_la_commande(self):
         Payment.objects.create(
@@ -502,7 +502,7 @@ class FailedPaymentTests(TestCase):
         announce(self.payment, Payment.Status.FAILED)
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.PENDING)
-        self.assertEqual(Ticket.objects.get().statut, Ticket.Statut.RESERVE)
+        self.assertEqual(Ticket.objects.get().status, Ticket.Status.RESERVED)
 
     def test_echec_sur_commande_deja_livree_ne_defait_rien(self):
         Order.objects.filter(pk=self.order.pk).update(

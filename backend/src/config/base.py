@@ -132,6 +132,13 @@ OTP_TTL = 600
 # Nom affiché dans les emails envoyés aux exploitants.
 PLATFORM_NAME = 'ticket+'
 
+# Contact affiché aux clients de la page d'achat (vide = rien).
+SUPPORT_CONTACT = config('SUPPORT_CONTACT', default='')
+
+# Retraits : True = envoyés au prestataire dès la demande ; False = validés un
+# par un par un administrateur.
+PAYOUTS_AUTO_SEND = config('PAYOUTS_AUTO_SEND', default=False, cast=bool)
+
 # API REST
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
@@ -168,7 +175,14 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 
 #  CELERY BEAT (tâches périodiques) 
-CELERY_BEAT_SCHEDULE = {}
+CELERY_BEAT_SCHEDULE = {
+    'release-expired-orders': {'task': 'sales.release_expired_orders', 'schedule': 60},
+    'deliver-waiting-orders': {'task': 'sales.deliver_waiting_orders', 'schedule': 60},
+    'payments-reannounce': {'task': 'payments.reannounce', 'schedule': 60},
+    'payments-reconcile': {'task': 'payments.reconcile', 'schedule': 120},
+    'payouts-reconcile': {'task': 'payouts.reconcile', 'schedule': 300},
+    'audit-ledger': {'task': 'sales.audit_ledger', 'schedule': 24 * 3600},
+}
 
 
 
@@ -245,6 +259,12 @@ PAYMENTS = {
         "fake": {  # DEV/TEST uniquement, refuse de démarrer hors DEBUG
             "CLASS": "payments.providers.fake.FakeProvider",
             "SECRET":config("FAKE_SECRET", default=""),
+        },
+        "fedapay": {
+            "CLASS": "payments.providers.fedapay.FedaPayProvider",
+            "SECRET_KEY": config("FEDAPAY_SECRET_KEY", default=""),
+            "WEBHOOK_SECRET": config("FEDAPAY_WEBHOOK_SECRET", default=""),
+            "ENVIRONMENT": config("FEDAPAY_ENVIRONMENT", default="sandbox"),
         },
          "monpsp": {
             "CLASS": "payments.providers.monpsp.MonPSP",

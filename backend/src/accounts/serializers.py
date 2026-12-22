@@ -165,7 +165,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     user = UserSerializer(read_only=True)
     photo_url = serializers.SerializerMethodField(read_only=True)
-    telephone = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=20)
 
     class Meta:
         model = UserProfile
@@ -175,9 +175,9 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "country",
             "photo",
             "photo_url",
-            "nom",
-            "prenom",
-            "telephone",
+            "last_name",
+            "first_name",
+            "phone",
         )
         read_only_fields = ("user", "profile_id")
         extra_kwargs = {
@@ -203,7 +203,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             return obj.photo.url
         return None
 
-    def validate_telephone(self, value):
+    def validate_phone(self, value):
         return validate_phone_number(value)
 
     def validate_country(self, value):

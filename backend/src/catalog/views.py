@@ -12,7 +12,6 @@ Toutes ces vues exigent la permission par défaut de l'API (IsProfileComplete,
 voir REST_FRAMEWORK dans config/base.py) : on ne la redéclare pas ici.
 """
 import django_filters
-from core.constants import PUBLIC_ID_ALPHABET, PUBLIC_ID_LENGTH
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, status, viewsets
@@ -23,7 +22,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from . import services
-from .models import Plan, Ticket, WifiZone
+from .models import Plan, Ticket, WiFiZone
 from .serializers import (
     PlanSerializer,
     TicketImportSerializer,
@@ -32,7 +31,7 @@ from .serializers import (
 )
 
 # Format d'un identifiant de zone dans l'adresse (utilisé aussi par api/v1.py).
-ZONE_ID_REGEX = f"[{PUBLIC_ID_ALPHABET}]{{{PUBLIC_ID_LENGTH}}}"
+ZONE_ID_REGEX = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 
 
 class CatalogErrorMixin:
@@ -61,7 +60,7 @@ class ZoneScopedMixin:
     def get_zone(self):
         if not hasattr(self, "_zone"):
             self._zone = get_object_or_404(
-                WifiZone.objects.filter(owner=self.request.user),
+                WiFiZone.objects.filter(owner=self.request.user),
                 public_id=self.kwargs["zone_public_id"],
             )
         return self._zone
@@ -101,7 +100,7 @@ class ZoneViewSet(CatalogViewSet):
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
-            return WifiZone.objects.none()
+            return WiFiZone.objects.none()
         return services.zones_for(self.request.user)
 
     def destroy(self, request, *args, **kwargs):
@@ -163,14 +162,14 @@ class TicketPagination(PageNumberPagination):
 class TicketFilter(django_filters.FilterSet):
     class Meta:
         model = Ticket
-        fields = ("statut", "is_active", "duree_minutes")
+        fields = ("status", "is_active", "duration")
 
 
 class TicketViewSet(ZoneScopedMixin, CatalogViewSet):
     """
-    Les tickets d'une zone. Filtres : statut, is_active, duree_minutes.
+    Les tickets d'une zone. Filtres : status, is_active, duration.
     Recherche (?search=) sur le code et l'identifiant, tri (?ordering=) sur la
-    date de création, la durée ou le statut.
+    date de création, la durée ou le status.
     """
 
     serializer_class = TicketSerializer
@@ -178,7 +177,7 @@ class TicketViewSet(ZoneScopedMixin, CatalogViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_class = TicketFilter
     search_fields = ("code", "username")
-    ordering_fields = ("created_at", "duree_minutes", "statut")
+    ordering_fields = ("created_at", "duration", "status")
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):

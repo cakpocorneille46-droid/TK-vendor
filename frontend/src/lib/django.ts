@@ -1,4 +1,5 @@
 import 'server-only';
+import { headers as requestHeaders } from 'next/headers';
 
 export type DjangoResult<T> = { ok: boolean; status: number; data: T };
 
@@ -28,6 +29,12 @@ export async function django<T = Record<string, unknown>>(
   const headers: Record<string, string> = { accept: 'application/json' };
   // Pour un envoi de fichier (FormData), on laisse fetch écrire lui-même l'en-tête multipart.
   if (options.body !== undefined) headers['content-type'] = 'application/json';
+  // Django limite les essais par adresse : on lui transmet celle du visiteur, telle que
+  // notre propre proxy l'a notée (dernière valeur), et le protocole d'origine.
+  const incoming = await requestHeaders();
+  const visitor = incoming.get('x-forwarded-for')?.split(',').pop()?.trim();
+  if (visitor) headers['x-forwarded-for'] = visitor;
+  if (process.env.NODE_ENV === 'production') headers['x-forwarded-proto'] = 'https';
   if (options.token) headers.authorization = `Bearer ${options.token}`;
 
   try {
@@ -59,5 +66,7 @@ export async function django<T = Record<string, unknown>>(
 export function mediaUrl(path?: string | null) {
   if (!path) return null;
   if (/^https?:\/\//i.test(path)) return path;
-  return `${djangoOrigin()}${path.startsWith('/') ? '' : '/'}${path}`;
+  // En production, l'adresse interne du backend n'est pas joignable par le navigateur.
+  const origin = process.env.DJANGO_PUBLIC_URL?.trim().replace(/\/+$/, '') || djangoOrigin();
+  return `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
 }

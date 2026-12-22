@@ -3,6 +3,7 @@ Services pour la gestion de l'authentification et de la vérification email.
 """
 import logging
 
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -295,7 +296,7 @@ def change_password(user, old_password, new_password):
 # accéder qu'à l'écran de profil (voir permissions.IsProfileComplete).
 # La photo reste facultative.
 
-REQUIRED_PROFILE_FIELDS = ("nom", "prenom", "telephone", "country")
+REQUIRED_PROFILE_FIELDS = ("last_name", "first_name", "phone", "country")
 
 
 def get_user_country(user):
@@ -320,11 +321,9 @@ def country_is_locked(user):
     tant que l'exploitant n'a aucune commande, ensuite seul un administrateur
     peut le changer (depuis l'admin, qui n'est pas soumis à cette règle).
 
-    Les commandes n'existent pas encore : rien ne verrouille pour l'instant.
-    En phase 4, remplacer le retour par une vérification de l'existence d'une
-    commande pour cet exploitant. Les appelants n'ont pas à changer.
     """
-    return False
+    Order = apps.get_model("sales", "Order")
+    return Order.objects.filter(owner_profile=user.profile.profile_id).exists()
 
 
 def check_profile_completion(user):

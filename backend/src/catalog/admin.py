@@ -9,20 +9,20 @@ quand même et apparaissent comme des erreurs de formulaire.
 """
 from django.contrib import admin, messages
 
-from .models import Plan, Ticket, WifiZone
+from .models import Plan, Ticket, WiFiZone
 
 
 class PlanInline(admin.TabularInline):
     model = Plan
     extra = 0
-    fields = ("nom", "duree_minutes", "prix", "is_active")
+    fields = ("name", "duration", "price", "is_active")
 
 
-@admin.register(WifiZone)
-class WifiZoneAdmin(admin.ModelAdmin):
-    list_display = ("nom", "city", "area", "owner", "public_id", "is_active", "created_at")
+@admin.register(WiFiZone)
+class WiFiZoneAdmin(admin.ModelAdmin):
+    list_display = ("name", "city", "area", "owner", "public_id", "is_active", "created_at")
     list_filter = ("is_active", "city")
-    search_fields = ("nom", "city", "area", "public_id", "owner__email")
+    search_fields = ("name", "city", "area", "public_id", "owner__email")
     list_select_related = ("owner",)
     # Beaucoup d'exploitants : un champ de saisie, pas une liste déroulante.
     raw_id_fields = ("owner",)
@@ -32,9 +32,9 @@ class WifiZoneAdmin(admin.ModelAdmin):
 
 @admin.register(Plan)
 class PlanAdmin(admin.ModelAdmin):
-    list_display = ("nom", "zone", "duree_minutes", "prix", "is_active")
+    list_display = ("name", "zone", "duration", "price", "is_active")
     list_filter = ("is_active",)
-    search_fields = ("nom", "zone__nom", "zone__public_id", "zone__owner__email")
+    search_fields = ("name", "zone__name", "zone__public_id", "zone__owner__email")
     list_select_related = ("zone",)
     raw_id_fields = ("zone",)
     readonly_fields = ("created_at",)
@@ -46,24 +46,24 @@ class TicketAdmin(admin.ModelAdmin):
         "code",
         "username",
         "zone",
-        "duree_minutes",
-        "statut",
+        "duration",
+        "status",
         "is_active",
         "delivered_at",
     )
-    list_filter = ("statut", "is_active")
-    search_fields = ("code", "username", "zone__nom", "zone__public_id")
+    list_filter = ("status", "is_active")
+    search_fields = ("code", "username", "zone__name", "zone__public_id")
     list_select_related = ("zone",)
     raw_id_fields = ("zone",)
     readonly_fields = ("created_at",)
-    actions = ["retirer_de_la_vente", "remettre_en_vente"]
+    actions = ["remove_from_sale", "put_back_on_sale"]
 
     @admin.action(description="Retirer de la vente (désactiver)")
-    def retirer_de_la_vente(self, request, queryset):
+    def remove_from_sale(self, request, queryset):
         count = queryset.update(is_active=False)
         self.message_user(request, f"{count} ticket(s) retiré(s) de la vente.", messages.SUCCESS)
 
     @admin.action(description="Remettre en vente (activer)")
-    def remettre_en_vente(self, request, queryset):
+    def put_back_on_sale(self, request, queryset):
         count = queryset.update(is_active=True)
         self.message_user(request, f"{count} ticket(s) remis en vente.", messages.SUCCESS)

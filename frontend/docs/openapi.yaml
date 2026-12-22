@@ -292,13 +292,13 @@ components:
         redirect: { type: string }
     OperatorUser:
       type: object
-      required: [id, email, is_verify, is_superuser, pays]
+      required: [id, email, is_verify, is_superuser, country]
       properties:
         id: { type: integer }
         email: { type: string, format: email }
         is_verify: { type: boolean }
         is_superuser: { type: boolean }
-        pays: { type: [integer, "null"] }
+        country: { type: [integer, "null"] }
     VerificationRequired:
       type: object
       properties:
@@ -317,23 +317,23 @@ components:
         completion_percentage: { type: integer }
     Country:
       type: object
-      required: [id, code, nom, devise, langue]
+      required: [id, code, name, currency, language]
       properties:
         id: { type: integer }
         code: { type: string }
-        nom: { type: string }
-        devise: { type: string }
-        langue: { type: string }
+        name: { type: string }
+        currency: { type: string }
+        language: { type: string }
     OperatorProfile:
       type: object
       properties:
         user: { $ref: "#/components/schemas/OperatorUser" }
         profile_id: { type: string }
-        pays: { type: [integer, "null"] }
+        country: { type: [integer, "null"] }
         photo_url: { type: [string, "null"] }
-        nom: { type: string }
-        prenom: { type: string }
-        telephone: { type: string }
+        last_name: { type: string }
+        first_name: { type: string }
+        phone: { type: string }
     OperatorProfileResult:
       type: object
       required: [user, profile, profile_status, redirect]
@@ -345,10 +345,10 @@ components:
     OperatorProfileInput:
       type: object
       properties:
-        nom: { type: string }
-        prenom: { type: string }
-        telephone: { type: string }
-        pays: { type: integer }
+        last_name: { type: string }
+        first_name: { type: string }
+        phone: { type: string }
+        country: { type: integer }
     OperatorProfileUpdateResult:
       type: object
       required: [ok, profile, profile_status, redirect]

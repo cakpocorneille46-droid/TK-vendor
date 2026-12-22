@@ -1,78 +1,65 @@
 'use client';
 
-import { useState } from 'react';
-import { ArrowUpRight, ChevronDown, Wallet } from 'lucide-react';
-import { Ic } from './ic';
-import { SOLDE, fm } from './data';
+import { useActionState, useState } from 'react';
+import Link from 'next/link';
+import { Wallet } from 'lucide-react';
+import { requestPayoutAction } from '@/app/dashboard/actions';
+import { currencyLabel, money, networkName, number } from '@/lib/format';
+import type { Balance } from '@/lib/types';
+import { Status, Submit } from './ui';
 
-// Carte « Votre solde disponible » : montant saisi, validation contre le solde, note dynamique.
-export function WithdrawCard({ holder }: { holder: string }) {
-  const [amount, setAmount] = useState('50 000');
-  const [sent, setSent] = useState(false);
-
-  const n = parseInt(amount.replace(/\D/g, ''), 10) || 0;
-  const tooHigh = n > SOLDE;
-  const note = sent
-    ? 'Demande de retrait envoyée (démonstration)'
-    : tooHigh
-      ? 'Montant supérieur à votre solde disponible'
-      : `Retrait gratuit · Vous recevez ${fm(n)} FCFA`;
+// `requestKey` identifie cette demande : la renvoyer (double appui, réseau coupé) ne crée pas un second retrait.
+export function WithdrawCard({ balance, requestKey }: { balance: Balance; requestKey: string }) {
+  const [state, action] = useActionState(requestPayoutAction, {});
+  const [amount, setAmount] = useState('');
+  const { available, minimum, currency, destination, pending } = balance;
+  const n = Number(amount.replace(/\D/g, '')) || 0;
+  const note = pending
+    ? 'Un retrait est déjà en cours.'
+    : available < minimum
+      ? `Retrait possible à partir de ${money(minimum, currency)}.`
+      : n > available
+        ? 'Ce montant dépasse votre solde disponible.'
+        : n && n < minimum
+          ? `Le minimum est de ${money(minimum, currency)}.`
+          : '';
 
   return (
     <div className="cd so">
-      <div className="hd">
-        <span className="sb">Votre solde disponible</span>
-        <span style={{ color: 'var(--gr)', display: 'inline-flex' }}>
-          <Wallet size={19} strokeWidth={24 / 19} style={{ color: 'var(--gr)' }} aria-hidden="true" />
-        </span>
-      </div>
+      <div className="hd"><span className="sb">Votre solde disponible</span><Wallet size={19} strokeWidth={24 / 19} aria-hidden="true" /></div>
       <div className="dp">
-        <div className="n">
-          <b>{fm(SOLDE)}</b>
-          <small>FCFA</small>
-        </div>
-        <p>30 000 FCFA en cours de retrait, hors solde disponible.</p>
+        <div className="n"><b>{number(available)}</b><small>{currencyLabel(currency)}</small></div>
+        {pending > 0 && <p>{money(pending, currency)} en cours de retrait, déjà déduits.</p>}
       </div>
       <hr />
-      <div className="mt">
-        <div>
-          <label htmlFor="amt">Montant à retirer</label>
-          <div className="z">
-            <input
-              id="amt"
-              value={amount}
-              inputMode="numeric"
-              onChange={(e) => {
-                setAmount(e.target.value);
-                setSent(false);
-              }}
-            />
-            <small>FCFA</small>
+      {destination ? (
+        <form action={action} className="fm">
+          <input type="hidden" name="key" value={requestKey} />
+          <div className="mt">
+            <div>
+              <label htmlFor="amt">Montant à retirer</label>
+              <div className="z">
+                <input id="amt" name="amount" value={amount} inputMode="numeric" placeholder="0" autoComplete="off" onChange={(e) => setAmount(e.target.value)} />
+                <small>{currencyLabel(currency)}</small>
+              </div>
+            </div>
+            <button type="button" onClick={() => setAmount(String(available))}>Tout retirer</button>
           </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAmount(fm(SOLDE));
-            setSent(false);
-          }}
-        >
-          Tout retirer
-        </button>
-      </div>
-      <div className="dst">
-        <span className="mtn">MTN</span>
-        <div>
-          <span style={{ color: 'var(--tx)', fontSize: 11 }}>Mobile Money · {holder}</span>
-          <span>+229 01 •• •• 42 18</span>
-        </div>
-        <Ic as={ChevronDown} size={14} />
-      </div>
-      <button type="button" className="cta" disabled={!(n > 0 && !tooHigh)} onClick={() => setSent(true)}>
-        <Ic as={ArrowUpRight} size={16} />
-        Demander un retrait
-      </button>
-      <p className="nt">{note}</p>
+          <div className="dst">
+            <span className="mtn">{networkName(destination.network)}</span>
+            <div><b>{destination.phone}</b></div>
+            <Link href="/dashboard/retraits#compte">Modifier</Link>
+          </div>
+          <Status state={state} />
+          <Submit disabled={!n || !!note}>Demander un retrait</Submit>
+          {note && <p className="nt">{note}</p>}
+        </form>
+      ) : (
+        <>
+          <p className="nt l">Indiquez le numéro Mobile Money qui recevra votre argent.</p>
+          <Link className="cta" href="/dashboard/retraits#compte">Ajouter mon numéro</Link>
+        </>
+      )}
     </div>
   );
 }

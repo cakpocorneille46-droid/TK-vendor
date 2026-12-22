@@ -42,6 +42,7 @@ class FakeProvider(BaseProvider):
     supported_methods = ("MOBILE_MONEY", "CARD")
     required_metadata = {"MOBILE_MONEY": ("phone_number", "operator")}
     reverify_webhook = False
+    supports_payouts = True
 
     def __init__(self, name, config):
         if not settings.DEBUG and not config.get("ALLOW_WITHOUT_DEBUG"):
@@ -87,3 +88,6 @@ class FakeProvider(BaseProvider):
 
     def send_payout(self, *, amount, currency, destination, reference, idempotency_key):
         return PayoutResult(provider_payout_id=f"fake_payout_{reference}", status="SUCCESS")
+
+    def fetch_payout(self, *, provider_payout_id, reference):
+        return PayoutResult(provider_payout_id=provider_payout_id, status="SUCCESS")

@@ -751,7 +751,9 @@ class AnnouncementWithoutListenerTests(TestCase):
         payment, _ = services.create_payment(
             amount=100, method="CARD", caller_reference="o", idempotency_key="k"
         )
-        with self.captureOnCommitCallbacks(execute=True):
+        # L'app sales écoute ce signal : on la débranche le temps du test.
+        with mock.patch.object(signals.payment_confirmed, "receivers", []), \
+                self.captureOnCommitCallbacks(execute=True):
             services.apply_status(payment.reference, "SUCCESS", amount=100, currency="XOF")
         announcement = Announcement.objects.get()
         # Personne n'écoutait : surtout pas « livré », et l'échec est compté et expliqué.

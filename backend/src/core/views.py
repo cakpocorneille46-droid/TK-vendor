@@ -15,4 +15,4 @@ class CountryViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     pagination_class = None
 
     def get_queryset(self):
-        return Country.objects.actifs()
+        return Country.objects.active()

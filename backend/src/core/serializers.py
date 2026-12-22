@@ -11,5 +11,5 @@ class CountrySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Country
-        fields = ("id", "code", "nom", "devise", "langue")
+        fields = ("id", "code", "name", "currency", "language")
         read_only_fields = fields
