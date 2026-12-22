@@ -11,7 +11,7 @@ SITE_BASE_URL = config("SITE_BASE_URL",default="")
 
 DEBUG = False
 
-SECRET_KEY = config("SECRET_KEY", default=""),
+SECRET_KEY = config("SECRET_KEY", default="")
 
 ALLOWED_HOSTS = config("ALLOWED_HOSTS", cast=Csv())
 
@@ -21,9 +21,9 @@ CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
 
 DATABASES = {
     "default": {
-       "URL": dj_database_url.parse(config("DATABASE_URL", default=""), conn_max_age=60,),
-       "OPTIONS": {"sslmode": config("DB_SSLMODE", default="require"),}
-      }
+        **dj_database_url.parse(config("DATABASE_URL"), conn_max_age=60),
+        "OPTIONS": {"sslmode": config("DB_SSLMODE", default="require")},
+    }
 }
 
 # ─── HTTPS, cookies et en-têtes de sécurité ───────────────────────────────
@@ -54,6 +54,9 @@ STORAGES = {
 }
 
 
+# Utilisé par Celery et par le cache.
+REDIS_URL = config("REDIS_URL", default="")
+
 # ─── Celery ───────────────────────────────────────────────────────────────
 
 CELERY_BROKER_URL = config("CELERY_BROKER_URL", default=REDIS_URL)
@@ -62,7 +65,6 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TASK_ALWAYS_EAGER = config("CELERY_TASK_ALWAYS_EAGER", default=False, cast=bool)
 
 # ─── Redis : cache et broker Celery ───────────────────────────────────────
-REDIS_URL = config("REDIS_URL", default="")
 
 CACHES = {
     "default": {
@@ -70,6 +72,10 @@ CACHES = {
         "LOCATION": REDIS_URL,
     },
 }
+
+# ─── Adresse des visiteurs (limites d'essais) ─────────────────────────────
+# Nombre de proxys de confiance devant Django.
+REST_FRAMEWORK["NUM_PROXIES"] = config("TRUSTED_PROXY_COUNT", default=1, cast=int)  # noqa: F405
 
 # ─── Suivi des erreurs ───────────────────────────────
 

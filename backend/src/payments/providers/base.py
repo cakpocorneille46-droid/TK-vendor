@@ -52,6 +52,9 @@ class BaseProvider(ABC):
     # True : après un webhook, on rappelle l'API du prestataire pour confirmer
     reverify_webhook = False
 
+    # True si send_payout et fetch_payout sont implémentés.
+    supports_payouts = False
+
     def __init__(self, name, config):
         self.name = name
         self.config = config
@@ -90,5 +93,14 @@ class BaseProvider(ABC):
         """
 
     def send_payout(self, *, amount, currency, destination, reference, idempotency_key) -> PayoutResult:
-        """Envoie un versement à un exploitant. Pas encore exigé : les retraits viennent en dernier."""
+        """Envoie un versement.
+
+        `destination` : dict avec phone, network, country, first_name, last_name, email.
+        Lève ProviderRejected si l'argent n'est certainement PAS parti ; toute autre
+        exception signifie « résultat inconnu », et le versement ne sera jamais renvoyé.
+        """
+        raise PayoutNotSupported(f"Le provider {self.name!r} ne gère pas encore les versements.")
+
+    def fetch_payout(self, *, provider_payout_id, reference) -> PayoutResult:
+        """Demande l'état d'un versement déjà envoyé."""
         raise PayoutNotSupported(f"Le provider {self.name!r} ne gère pas encore les versements.")

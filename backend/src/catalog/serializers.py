@@ -7,10 +7,12 @@ Les vérifications d'unicité faites ici donnent un message précis, champ par
 champ. La garantie réelle reste celle de la base (voir services.py).
 """
 from accounts.services import get_user_country
+from django.conf import settings
+from django.urls import reverse
 from rest_framework import serializers
 
 from . import services
-from .models import Plan, Ticket, WifiZone
+from .models import Plan, Ticket, WiFiZone
 
 # Plus grand entier accepté par une colonne PositiveIntegerField sous PostgreSQL
 # (définie une seule fois, dans services.py, où l'import la réutilise).
@@ -19,34 +21,42 @@ MAX_INTEGER = services.MAX_INTEGER
 
 class ZoneSerializer(serializers.ModelSerializer):
     plans_count = serializers.IntegerField(read_only=True)
-    tickets_vendables = serializers.IntegerField(read_only=True)
-    devise = serializers.SerializerMethodField()
+    sellable_tickets = serializers.IntegerField(read_only=True)
+    currency = serializers.SerializerMethodField()
+    purchase_url = serializers.SerializerMethodField()
 
     class Meta:
-        model = WifiZone
+        model = WiFiZone
         fields = (
             "public_id",
-            "nom",
+            "name",
             "city",
             "area",
             "is_active",
-            "devise",
+            "currency",
             "plans_count",
-            "tickets_vendables",
+            "sellable_tickets",
+            "purchase_url",
             "created_at",
         )
         # public_id est déjà non modifiable (editable=False sur le modèle) ;
         # on le redit ici pour que ce soit lisible.
         read_only_fields = ("public_id", "created_at")
 
-    def get_devise(self, obj):
+    def get_currency(self, obj):
         """La devise vient du pays de l'exploitant, jamais de la zone."""
         country = get_user_country(self.context["request"].user)
-        return country.devise if country else None
+        return country.currency if country else None
 
-    def validate_nom(self, value):
+    def get_purchase_url(self, obj):
+        """L'adresse à mettre derrière le bouton « Acheter un ticket » du portail captif."""
+        path = reverse("shop:zone", args=[obj.public_id])
+        base = settings.SITE_BASE_URL.rstrip("/")
+        return f"{base}{path}" if base else self.context["request"].build_absolute_uri(path)
+
+    def validate_name(self, value):
         owner = self.context["request"].user
-        same_name = WifiZone.objects.filter(owner=owner, nom__iexact=value)
+        same_name = WiFiZone.objects.filter(owner=owner, name__iexact=value)
         if self.instance is not None:
             same_name = same_name.exclude(pk=self.instance.pk)
         if same_name.exists():
@@ -71,17 +81,17 @@ class PlanSerializer(serializers.ModelSerializer):
         model = Plan
         fields = (
             "id",
-            "nom",
-            "duree_minutes",
-            "prix",
+            "name",
+            "duration",
+            "price",
             "is_active",
             "stock",
             "created_at",
         )
         read_only_fields = ("id", "created_at")
         extra_kwargs = {
-            "duree_minutes": {"max_value": MAX_INTEGER},
-            "prix": {"max_value": MAX_INTEGER},
+            "duration": {"max_value": MAX_INTEGER},
+            "price": {"max_value": MAX_INTEGER},
         }
 
     def validate(self, attrs):
@@ -91,13 +101,13 @@ class PlanSerializer(serializers.ModelSerializer):
             others = others.exclude(pk=self.instance.pk)
 
         errors = {}
-        if "nom" in attrs and others.filter(nom__iexact=attrs["nom"]).exists():
-            errors["nom"] = ["Un tarif de ce nom existe déjà dans cette WiFi zone."]
+        if "name" in attrs and others.filter(name__iexact=attrs["name"]).exists():
+            errors["name"] = ["Un tarif de ce nom existe déjà dans cette WiFi zone."]
         if (
-            "duree_minutes" in attrs
-            and others.filter(duree_minutes=attrs["duree_minutes"]).exists()
+            "duration" in attrs
+            and others.filter(duration=attrs["duration"]).exists()
         ):
-            errors["duree_minutes"] = [
+            errors["duration"] = [
                 "Un tarif de cette durée existe déjà dans cette WiFi zone."
             ]
         if errors:
@@ -121,8 +131,8 @@ class TicketSerializer(serializers.ModelSerializer):
             "id",
             "code",
             "username",
-            "duree_minutes",
-            "statut",
+            "duration",
+            "status",
             "reserved_at",
             "delivered_at",
             "is_active",
@@ -131,10 +141,10 @@ class TicketSerializer(serializers.ModelSerializer):
         # Le statut et ses dates ne sont jamais modifiables par l'API : seuls les
         # services de la réservation et de la vente (phase 4) les font évoluer.
         # Sinon un exploitant pourrait se marquer des tickets « vendus ».
-        read_only_fields = ("id", "statut", "reserved_at", "delivered_at", "created_at")
+        read_only_fields = ("id", "status", "reserved_at", "delivered_at", "created_at")
         # Identifiant et code sont obligatoires et non vides (colonnes du model,
         # reprises automatiquement ici).
-        extra_kwargs = {"duree_minutes": {"max_value": MAX_INTEGER}}
+        extra_kwargs = {"duration": {"max_value": MAX_INTEGER}}
 
     def validate(self, attrs):
         zone = self.context["zone"]

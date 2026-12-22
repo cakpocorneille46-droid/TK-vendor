@@ -40,7 +40,7 @@ class UserProfileInline(admin.StackedInline):
     can_delete = False
     max_num = 1
     extra = 0
-    fields = ("profile_id", "country", "nom", "prenom", "telephone", "photo")
+    fields = ("profile_id", "country", "last_name", "first_name", "phone", "photo")
     readonly_fields = ("profile_id",)
     verbose_name_plural = _("Profil")
 
@@ -65,9 +65,9 @@ class UserAdmin(BaseUserAdmin):
     search_fields = (
         "email",
         "profile__profile_id",
-        "profile__telephone",
-        "profile__nom",
-        "profile__prenom",
+        "profile__phone",
+        "profile__last_name",
+        "profile__first_name",
     )
     # Une seule requête pour la liste, malgré le pays lu via le profil.
     list_select_related = ("profile__country",)

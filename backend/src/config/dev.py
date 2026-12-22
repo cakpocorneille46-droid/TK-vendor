@@ -39,6 +39,10 @@ MESSAGING["email"]["PRIMARY_PROVIDER"] = "console"
 MESSAGING["sms"]["PRIMARY_PROVIDER"] = "console"
 MESSAGING["whatsapp"]["PRIMARY_PROVIDER"] = "console"
 
+# ─── Retraits ─────────────────────────────────────────────────────────────
+# Le prestataire de simulation verse aussitôt.
+PAYOUTS_AUTO_SEND = True
+
 # ─── Cache ────────────────────────────────────────────────────────────────
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},

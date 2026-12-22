@@ -15,12 +15,12 @@ from .models import Country, CountryGateway, PaymentGateway
 
 @admin.register(PaymentGateway)
 class PaymentGatewayAdmin(admin.ModelAdmin):
-    list_display = ("nom", "provider", "is_active", "served_countries")
+    list_display = ("name", "provider", "is_active", "served_countries")
     list_filter = ("is_active",)
-    search_fields = ("nom", "provider")
+    search_fields = ("name", "provider")
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("pays_servis__country")
+        return super().get_queryset(request).prefetch_related("served_countries__country")
 
     def get_readonly_fields(self, request, obj=None):
         # Le provider choisit le connecteur dans le code : on ne le change pas
@@ -31,21 +31,21 @@ class PaymentGatewayAdmin(admin.ModelAdmin):
 
     @admin.display(description="Pays desservis")
     def served_countries(self, obj):
-        return ", ".join(lien.country.nom for lien in obj.pays_servis.all()) or "—"
+        return ", ".join(link.country.name for link in obj.served_countries.all()) or "—"
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if change and "is_active" in form.changed_data and not obj.is_active:
-            actifs = list(
-                obj.pays_servis.filter(country__is_active=True).values_list(
-                    "country__nom", flat=True
+            active = list(
+                obj.served_countries.filter(country__is_active=True).values_list(
+                    "country__name", flat=True
                 )
             )
-            if actifs:
+            if active:
                 self.message_user(
                     request,
                     "Ce prestataire est désactivé mais sert encore des pays "
-                    f"ouverts aux exploitants : {', '.join(actifs)}.",
+                    f"ouverts aux exploitants : {', '.join(active)}.",
                     messages.WARNING,
                 )
 
@@ -57,14 +57,14 @@ class CountryGatewayInline(admin.TabularInline):
 
 @admin.register(Country)
 class CountryAdmin(admin.ModelAdmin):
-    list_display = ("nom", "code", "devise", "taux_commission", "reseaux", "is_active")
+    list_display = ("name", "code", "currency", "commission_rate", "networks", "is_active")
     list_filter = ("is_active",)
-    search_fields = ("nom", "code")
+    search_fields = ("name", "code")
     inlines = [CountryGatewayInline]
     fieldsets = (
-        (None, {"fields": ("nom", "code", "devise", "langue")}),
-        ("Argent", {"fields": ("taux_commission", "retrait_minimum")}),
-        ("Réseaux", {"fields": ("reseaux",)}),
+        (None, {"fields": ("name", "code", "currency", "language")}),
+        ("Argent", {"fields": ("commission_rate", "minimum_payout")}),
+        ("Réseaux", {"fields": ("networks",)}),
         ("Ouverture", {"fields": ("is_active",)}),
     )
 
@@ -74,7 +74,7 @@ class CountryAdmin(admin.ModelAdmin):
         if not country.is_active:
             return
         # Les prestataires viennent d'être enregistrés : on revérifie.
-        if not country.prestataires.exists():
+        if not country.country_gateways.exists():
             country.is_active = False
             country.save(update_fields=["is_active"])
             self.message_user(
@@ -83,11 +83,11 @@ class CountryAdmin(admin.ModelAdmin):
                 messages.WARNING,
             )
             return
-        manquants = country.reseaux_non_couverts()
-        if manquants:
+        missing = country.uncovered_networks()
+        if missing:
             self.message_user(
                 request,
                 "Ce pays est ouvert, mais aucun prestataire actif ne sert : "
-                f"{', '.join(manquants)}.",
+                f"{', '.join(missing)}.",
                 messages.WARNING,
             )

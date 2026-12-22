@@ -17,12 +17,13 @@ from decimal import Decimal
 from math import ceil
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import UserProfile
 from accounts.services import get_user_country
-from catalog.models import Plan, Ticket, WifiZone
+from catalog.models import Plan, Ticket, WiFiZone
 from payments.exceptions import InvalidPayment, UnknownProvider
 from payments.models import Payment
 from payments.services import create_payment
@@ -99,7 +100,7 @@ class TicketInconsistency(Exception):
 # --------------------------------------------------------------------------
 def commission_bp(country):
     """Taux de commission du pays en points de base : 12.00 % -> 1200."""
-    return int((Decimal(country.taux_commission) * 100).to_integral_value())
+    return int((Decimal(country.commission_rate) * 100).to_integral_value())
 
 
 def split_price(price, commission_rate):
@@ -125,7 +126,7 @@ def _country_of(order):
 # --------------------------------------------------------------------------
 # 1. Création de la commande et réservation du ticket
 # --------------------------------------------------------------------------
-def _reserve_ticket(zone, duree_minutes, now):
+def _reserve_ticket(zone, duration, now):
     """
     Réserve le plus ancien ticket vendable de la zone et de la durée voulues.
 
@@ -133,18 +134,23 @@ def _reserve_ticket(zone, duree_minutes, now):
     visent le même ticket. Le UPDATE conditionnel est le filet de sécurité :
     il ne réussit que si le ticket est encore disponible.
     """
-    candidates = (
-        Ticket.objects.sellable()
-        .filter(zone=zone, duree_minutes=duree_minutes)
-        .select_for_update(skip_locked=True)
-        .order_by("created_at", "id")[:_RESERVE_ATTEMPTS]
-    )
-    for ticket in candidates:
+    for _ in range(_RESERVE_ATTEMPTS):
+        # Un seul ticket verrouillé à la fois : en verrouiller plusieurs les
+        # cacherait aux autres acheteurs, qui verraient une fausse rupture de stock.
+        ticket = (
+            Ticket.objects.sellable()
+            .filter(zone=zone, duration=duration)
+            .select_for_update(skip_locked=True)
+            .order_by("created_at", "id")
+            .first()
+        )
+        if ticket is None:
+            break
         updated = Ticket.objects.filter(
-            pk=ticket.pk, statut=Ticket.Statut.DISPONIBLE, is_active=True
-        ).update(statut=Ticket.Statut.RESERVE, reserved_at=now)
+            pk=ticket.pk, status=Ticket.Status.AVAILABLE, is_active=True
+        ).update(status=Ticket.Status.RESERVED, reserved_at=now)
         if updated:
-            ticket.statut = Ticket.Statut.RESERVE
+            ticket.status = Ticket.Status.RESERVED
             ticket.reserved_at = now
             return ticket
     raise OutOfStock("Cette offre n'est plus disponible pour le moment.")
@@ -164,14 +170,14 @@ def create_order(*, zone_public_id, duration_minutes, customer_phone, now=None):
         raise OrderError("Le numéro de téléphone est obligatoire.")
 
     try:
-        zone = WifiZone.objects.select_related("owner__profile").get(
+        zone = WiFiZone.objects.select_related("owner__profile").get(
             public_id=zone_public_id, is_active=True
         )
-    except WifiZone.DoesNotExist:
+    except (WiFiZone.DoesNotExist, ValidationError):  # inconnue, ou identifiant illisible
         raise ZoneUnavailable("Cette WiFi zone n'est pas disponible.") from None
 
     plan = Plan.objects.filter(
-        zone=zone, duree_minutes=duration_minutes, is_active=True
+        zone=zone, duration=duration_minutes, is_active=True
     ).first()
     if plan is None:
         raise PlanUnavailable("Cette offre n'est pas disponible.")
@@ -193,16 +199,17 @@ def create_order(*, zone_public_id, duration_minutes, customer_phone, now=None):
                 "Vous avez déjà des commandes en attente de paiement."
             )
 
-        ticket = _reserve_ticket(zone, plan.duree_minutes, now)
+        ticket = _reserve_ticket(zone, plan.duration, now)
         order = Order.objects.create(
             owner_profile=zone.owner.profile.profile_id,
             owner_email=zone.owner.email,
-            zone_public_id=zone.public_id,
-            zone_name=zone.nom,
-            plan_name=plan.nom,
-            duration_minutes=plan.duree_minutes,
-            price=plan.prix,
-            currency=country.devise,
+            zone_public_id=str(zone.public_id),
+            zone_name=zone.name,
+            plan_name=plan.name,
+            duration_minutes=plan.duration,
+            price=plan.price,
+            currency=country.currency,
+            country_code=country.code,
             customer_phone=customer_phone,
             expires_at=now + ORDER_TTL,
         )
@@ -225,8 +232,22 @@ def _release_order(order, now):
         link.released_at = now
         link.save(update_fields=["released_at"])
         Ticket.objects.filter(
-            pk=link.ticket_id, statut=Ticket.Statut.RESERVE
-        ).update(statut=Ticket.Statut.DISPONIBLE, reserved_at=None)
+            pk=link.ticket_id, status=Ticket.Status.RESERVED
+        ).update(status=Ticket.Status.AVAILABLE, reserved_at=None)
+
+
+def cancel_unpaid_order(order, now=None):
+    """
+    Le paiement n'a pas pu être lancé (refus certain) : la commande est annulée
+    et son ticket remis en vente tout de suite, sans attendre l'expiration.
+    """
+    with transaction.atomic():
+        locked = Order.objects.select_for_update().get(pk=order.pk)
+        has_live_payment = Payment.objects.filter(
+            caller_reference=locked.public_ref, status__in=_LIVE_PAYMENT_STATUSES
+        ).exists()
+        if locked.status == Order.Status.PENDING and not has_live_payment:
+            _release_order(locked, now or timezone.now())
 
 
 def release_expired_orders(*, now=None, batch_size=200):
@@ -291,9 +312,9 @@ def start_payment(order, *, network, now=None):
     country = _country_of(order)
     if country is None:
         raise CountryMissing("Cette WiFi zone n'est pas encore prête à vendre.")
-    if network not in country.reseaux:
+    if network not in country.networks:
         raise NetworkUnavailable("Ce réseau n'est pas disponible dans ce pays.")
-    gateways = country.gateways_pour(network)
+    gateways = country.gateways_for(network)
     if not gateways:
         raise NetworkUnavailable("Ce réseau n'est pas disponible pour le moment.")
 
@@ -317,7 +338,11 @@ def start_payment(order, *, network, now=None):
                 currency=order.currency,
                 provider=gateway.provider,
                 ttl_minutes=remaining,
-                metadata={"phone_number": order.customer_phone, "operator": network},
+                metadata={
+                    "phone_number": order.customer_phone,
+                    "operator": network,
+                    "country": country.code,
+                },
             )
         except (InvalidPayment, UnknownProvider) as exc:
             # Prestataire mal configuré ou demande qu'il ne sait pas traiter :
@@ -326,6 +351,7 @@ def start_payment(order, *, network, now=None):
             continue
         if payment.status == Payment.Status.FAILED:
             continue  # refus certain : on peut essayer le prestataire suivant
+        Order.objects.filter(pk=order.pk).update(network=network)
         return payment
 
     raise PaymentRefused(
@@ -363,7 +389,7 @@ def _deliver(order, payment, now):
     )
     if link is None:
         # Paiement tardif : notre réservation a expiré et a été libérée.
-        zone = WifiZone.objects.filter(public_id=order.zone_public_id).first()
+        zone = WiFiZone.objects.filter(public_id=order.zone_public_id).first()
         if zone is None:
             return False
         try:
@@ -373,7 +399,7 @@ def _deliver(order, payment, now):
         OrderTicket.objects.create(order=order, ticket=ticket)
     else:
         ticket = Ticket.objects.select_for_update().get(pk=link.ticket_id)
-        if ticket.statut == Ticket.Statut.VENDU:
+        if ticket.status == Ticket.Status.SOLD:
             raise TicketInconsistency(
                 f"Le ticket {ticket.pk} de la commande {order.public_ref} est déjà vendu."
             )
@@ -389,7 +415,7 @@ def _deliver(order, payment, now):
     commission_rate = commission_bp(country)
 
     Ticket.objects.filter(pk=ticket.pk).update(
-        statut=Ticket.Statut.VENDU, delivered_at=now
+        status=Ticket.Status.SOLD, delivered_at=now
     )
     order.status = Order.Status.DELIVERED
     order.delivered_at = now
@@ -412,6 +438,9 @@ def _deliver(order, payment, now):
         platform_share=platform_share,
         owner_share=owner_share,
         payment_ref=str(payment.reference),
+        country_code=country.code,
+        network=payment.metadata.get("operator", ""),
+        provider=payment.provider,
     )
     return True
 
@@ -541,3 +570,41 @@ def cancel_order_after_payment_end(payment, now=None):
             return order  # un autre paiement peut encore aboutir
         _release_order(order, now)
         return order
+
+
+# --------------------------------------------------------------------------
+# 5. Contrôle régulier : comptabilité interne contre argent reçu
+# --------------------------------------------------------------------------
+def audit_ledger(*, now=None):
+    """
+    Compare le cahier de compte aux paiements reçus et signale chaque écart dans
+    les journaux (donc dans Sentry). Ne corrige rien : un écart d'argent se
+    vérifie à la main. Renvoie le nombre d'écarts par type.
+    """
+    now = now or timezone.now()
+    payments = Payment.objects.filter(status=Payment.Status.SUCCESS)
+    recorded = {
+        ref: price for ref, price in Ledger.objects.values_list("payment_ref", "price").iterator()
+    }
+    waiting = set(
+        Order.objects.filter(status=Order.Status.AWAITING_TICKET).values_list("public_ref", flat=True)
+    )
+    report = {"unrecorded": 0, "wrong_amount": 0, "without_payment": 0}
+
+    for reference, order_ref, amount, confirmed_at in payments.values_list(
+        "reference", "caller_reference", "amount", "confirmed_at"
+    ).iterator():
+        price = recorded.pop(str(reference), None)
+        if price is None:
+            # Normal si la commande attend un ticket, ou si l'annonce vient de partir.
+            recent = confirmed_at and confirmed_at > now - timedelta(minutes=30)
+            if order_ref not in waiting and not recent:
+                report["unrecorded"] += 1
+                logger.error("Paiement %s reçu sans écriture (commande %s).", reference, order_ref)
+        elif price != amount:
+            report["wrong_amount"] += 1
+            logger.error("Paiement %s : %s reçus, %s inscrits.", reference, amount, price)
+    for reference in recorded:
+        report["without_payment"] += 1
+        logger.error("Écriture liée au paiement %s, qui n'est pas « reçu ».", reference)
+    return report

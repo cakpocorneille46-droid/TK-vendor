@@ -1,0 +1,31 @@
+{% extends "shop/base.html" %}{% load shop %}
+{% block title %}Acheter un ticket · {{ zone.name }}{% endblock %}
+{% block content %}
+<h1>{{ zone.name }}</h1>
+<p class="mu">{{ zone.area }}, {{ zone.city }}</p>
+{% if last_order %}<p><a href="{% url 'shop:order' last_order %}">Voir mon dernier achat</a></p>{% endif %}
+{% if form.error %}<p class="er" role="alert">{{ form.error }}</p>{% endif %}
+{% if not in_stock %}
+<div class="k"><h2>Aucun ticket en vente pour le moment</h2><p class="mu">Revenez un peu plus tard, ou adressez-vous au responsable du WiFi.</p></div>
+{% elif not networks %}
+<div class="k"><h2>Le paiement est momentanément indisponible</h2><p class="mu">Réessayez dans quelques minutes.</p></div>
+{% else %}
+<form method="post">
+<input type="hidden" name="token" value="{{ token }}">
+<fieldset><legend>Votre ticket</legend>
+{% for plan in plans %}{% with value=plan.duration|stringformat:"d" %}
+<label class="o{% if not plan.stock %} off{% endif %}"><input type="radio" name="plan" value="{{ value }}" required{% if not plan.stock %} disabled{% elif form.plan == value %} checked{% endif %}><span>{{ plan.name }}<small>{% if plan.stock %}{{ plan.duration|duration_label }} de connexion{% else %}Épuisé{% endif %}</small></span><b>{{ plan.price|money }} {{ currency|currency_label }}</b></label>
+{% endwith %}{% endfor %}
+</fieldset>
+<fieldset><legend>Votre réseau Mobile Money</legend>
+<div class="n">{% for network in networks %}
+<label class="o"><input type="radio" name="network" value="{{ network }}" required{% if form.network == network %} checked{% endif %}><span>{{ network }}</span></label>
+{% endfor %}</div>
+</fieldset>
+<label class="t" for="phone">Numéro qui va payer</label>
+<input id="phone" type="tel" name="phone" inputmode="tel" autocomplete="tel-national" required maxlength="20" placeholder="01 90 00 00 00" value="{{ form.phone }}">
+<button>Payer mon ticket</button>
+<p class="mu" style="margin-top:12px">Vous recevrez une demande de paiement à valider sur ce téléphone. Le code s'affiche ici juste après.</p>
+</form>
+{% endif %}
+{% endblock %}

@@ -54,7 +54,7 @@ class Command(BaseCommand):
         if count < 1:
             raise CommandError("--count doit être au moins 1.")
 
-        country = Country.objects.actifs().first() or Country.objects.first()
+        country = Country.objects.active().first() or Country.objects.first()
         if country is None:
             raise CommandError(
                 "Aucun pays n'existe : un profil complet en demande un. "
@@ -98,9 +98,9 @@ class Command(BaseCommand):
     def _complete_profile(self, profile, n, country):
         """Remplit les champs vides du profil. Retourne True s'il a changé."""
         defaults = {
-            "nom": "Test",
-            "prenom": f"Compte {n}",
-            "telephone": f"+229010{n:07d}",
+            "last_name": "Test",
+            "first_name": f"Compte {n}",
+            "phone": f"+229010{n:07d}",
         }
         changed = []
         for field, value in defaults.items():

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+{% block head %}{% endblock %}
+<title>{% block title %}{{ title }}{% endblock %}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f4;color:#242d29;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:440px;margin:0 auto;padding:20px 16px 40px}
+header{font-weight:700;color:#185c43;margin-bottom:18px}
+h1{font-size:24px;line-height:1.2;margin:0 0 4px}
+h2,legend{font-size:15px;font-weight:700;margin:0 0 8px;padding:0}
+p{margin:0 0 12px}
+.mu{color:#5f675f;font-size:14px}
+fieldset{border:0;margin:22px 0 0;padding:0}
+.o{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #cdd4c9;border-radius:10px;padding:13px 14px;margin-bottom:8px}
+.o:has(input:checked){border-color:#185c43;box-shadow:inset 0 0 0 1px #185c43}
+.o input{width:20px;height:20px;margin:0;accent-color:#185c43;flex:none}
+.o span{flex:1;min-width:0;overflow-wrap:anywhere}
+.o small{display:block;color:#5f675f;font-size:13px}
+.o b{white-space:nowrap}
+.o.off{background:transparent;color:#5f675f}
+.n{display:flex;gap:8px;flex-wrap:wrap}
+.n .o{flex:1 1 120px}
+label.t{display:block;font-size:15px;font-weight:700;margin:22px 0 8px}
+input[type=tel],input[type=text]{width:100%;font:inherit;font-size:18px;padding:12px 14px;border:1px solid #8b948a;border-radius:10px;background:#fff;color:inherit}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #7fb49b;outline-offset:2px}
+button,.b{display:block;width:100%;margin-top:20px;padding:14px;border:0;border-radius:10px;background:#185c43;color:#fff;font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+button.s,.b.s{background:#fff;color:#185c43;border:1px solid #185c43;margin-top:10px}
+a{color:#185c43}
+.er{background:#fdeeec;border:1px solid #e5b5af;color:#86281f;border-radius:10px;padding:12px 14px;margin:16px 0 0}
+.k{background:#fff;border:1px solid #cdd4c9;border-radius:12px;padding:18px;margin:18px 0}
+.c{font:700 28px/1.25 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.k .mu{margin:0}.k .c+.mu{margin-top:14px}
+.ref{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.04em}
+footer{margin-top:32px;border-top:1px solid #dfe4dc;padding-top:14px;font-size:14px;color:#5f675f}
+</style>
+</head>
+<body>
+<main>
+<header>{{ platform }}</header>
+{% block content %}{% endblock %}
+<footer>{% block footer %}<a href="{% url 'shop:find-order' %}">Retrouver un ticket déjà payé</a>{% endblock %}{% if support %}<br>Une question ? {{ support }}{% endif %}</footer>
+</main>
+</body>
+</html>

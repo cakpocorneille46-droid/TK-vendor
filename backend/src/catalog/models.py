@@ -1,9 +1,10 @@
-import secrets
+import uuid
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
+
 
 class WiFiZone(models.Model):
     """
@@ -21,7 +22,6 @@ class WiFiZone(models.Model):
         "identifiant public",
         default=uuid.uuid4,
         unique=True,
-        db_index=True,
         editable=False,
         help_text="Identifiant visible dans l'adresse du bouton d'achat.",
     )
@@ -49,17 +49,17 @@ class WiFiZone(models.Model):
     created_at = models.DateTimeField("créée le", auto_now_add=True)
 
     class Meta:
-        ordering = ["nom"]
+        ordering = ["name"]
         verbose_name = "WiFi-zone"
         verbose_name_plural = "WiFi-zones"
         constraints = [
             models.UniqueConstraint(
-                "owner", Lower("nom"), name="wifizone_owner_nom_ci_unique"
+                "owner", Lower("name"), name="wifizone_owner_name_ci_unique"
             ),
         ]
 
     def __str__(self):
-        return self.nom
+        return self.name
 
 
 class Plan(models.Model):
@@ -82,7 +82,7 @@ class Plan(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Durée de connexion en minutes : 60 pour 1 heure, 1440 pour 1 jour.",
     )
-    prix = models.PositiveIntegerField(
+    price = models.PositiveIntegerField(
         validators=[MinValueValidator(1)],
         help_text="Montant entier, dans la devise du pays de l'exploitant (sans décimales).",
     )
@@ -94,34 +94,34 @@ class Plan(models.Model):
     created_at = models.DateTimeField("créé le", auto_now_add=True)
 
     class Meta:
-        ordering = ["duree_minutes", "prix"]
+        ordering = ["duration", "price"]
         verbose_name = "tarif"
         verbose_name_plural = "tarifs"
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(duree_minutes__gt=0),
-                name="plan_duree_positive",
+                condition=models.Q(duration__gt=0),
+                name="plan_duration_positive",
             ),
             models.CheckConstraint(
-                condition=models.Q(prix__gt=0),
-                name="plan_prix_positif",
+                condition=models.Q(price__gt=0),
+                name="plan_price_positive",
             ),
             models.UniqueConstraint(
-                "zone", Lower("nom"), name="plan_zone_nom_ci_unique"
+                "zone", Lower("name"), name="plan_zone_name_ci_unique"
             ),
             models.UniqueConstraint(
-                "zone", "duree_minutes", name="plan_zone_duree_unique"
+                "zone", "duration", name="plan_zone_duration_unique"
             ),
         ]
 
     def __str__(self):
-        return f"{self.nom} ({self.zone})"
+        return f"{self.name} ({self.zone})"
 
 
 class TicketQuerySet(models.QuerySet):
     def sellable(self):
         """Tickets que l'on peut vendre : actifs et disponibles."""
-        return self.filter(is_active=True, statut=Ticket.Statut.DISPONIBLE)
+        return self.filter(is_active=True, status=Ticket.Status.AVAILABLE)
 
 
 class Ticket(models.Model):
@@ -129,13 +129,13 @@ class Ticket(models.Model):
    Un identifiant et un code de connexion généré par le routeur de l'exploitant, importé puis vendu.
     """
 
-    class Statut(models.TextChoices):
-        DISPONIBLE = "disponible", "Disponible"
-        RESERVE = "reserve", "Réservé"
-        VENDU = "vendu", "Vendu"
+    class Status(models.TextChoices):
+        AVAILABLE = "available", "Disponible"
+        RESERVED = "reserved", "Réservé"
+        SOLD = "sold", "Vendu"
 
     zone = models.ForeignKey(
-        "catalog.WifiZone",
+        "catalog.WiFiZone",
         on_delete=models.CASCADE,
         related_name="tickets",
         verbose_name="WiFi zone",
@@ -149,14 +149,14 @@ class Ticket(models.Model):
         max_length=64,
         help_text="Identifiant saisi par le client (identique au code pour un ticket voucher).",
     )
-    duree_minutes = models.PositiveIntegerField(
+    duration = models.PositiveIntegerField(
         "durée (minutes)",
         validators=[MinValueValidator(1)],
     )
-    statut = models.CharField(
+    status = models.CharField(
         max_length=10,
-        choices=Statut.choices,
-        default=Statut.DISPONIBLE,
+        choices=Status.choices,
+        default=Status.AVAILABLE,
     )
     reserved_at = models.DateTimeField(
         "réservé le",
@@ -185,14 +185,14 @@ class Ticket(models.Model):
         verbose_name_plural = "tickets"
         indexes = [
             models.Index(
-                fields=["zone", "duree_minutes", "statut", "is_active"],
-                name="ticket_vente_idx",
+                fields=["zone", "duration", "status", "is_active"],
+                name="ticket_sale_idx",
             ),
         ]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(duree_minutes__gt=0),
-                name="ticket_duree_positive",
+                condition=models.Q(duration__gt=0),
+                name="ticket_duration_positive",
             ),
             # L'identifiant est ce que le routeur reconnaît : il est unique par zone.
             models.UniqueConstraint(
@@ -211,10 +211,10 @@ class Ticket(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(statut="vendu", delivered_at__isnull=False)
-                    | (~models.Q(statut="vendu") & models.Q(delivered_at__isnull=True))
+                    models.Q(status="sold", delivered_at__isnull=False)
+                    | (~models.Q(status="sold") & models.Q(delivered_at__isnull=True))
                 ),
-                name="ticket_vendu_ssi_livre",
+                name="ticket_sold_iff_delivered",
             ),
         ]
 
